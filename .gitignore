@@ -1,0 +1,17 @@
+# ambiente e caches
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# resultados gerados
+sistema/saidas/
+sistema/poc_antiga/saida/
+
+# imagens de trabalho na raiz (artes não vão para o repositório)
+/*.jpg
+/*.jpeg
+/*.png
+/*.tif
+/*.tiff
+/*.webp

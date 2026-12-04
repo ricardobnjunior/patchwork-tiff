@@ -1,0 +1,25 @@
+{
+  "dpi": 300,
+  "espaco_entre_pecas_cm": 1,
+  "largura_folha_cm": null,
+  "remover_fundo": true,
+  "saida": "saida",
+  "pecas": [
+    {
+      "nome": "peixe",
+      "arquivo": "WhatsApp Image 2026-12-04 at 09.56.31.jpeg",
+      "largura_cm": 75,
+      "altura_cm": 23,
+      "modo": "ajustar",
+      "girar": -52
+    },
+    {
+      "nome": "ancora",
+      "arquivo": "WhatsApp Image 2026-12-04 at 09.56.42.jpeg",
+      "largura_cm": 10,
+      "altura_cm": 9,
+      "modo": "ajustar",
+      "girar": 0
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+# Patchwork TIFF
+
+Aplicação web local para preparar artes de patchwork/estampa para impressão em tecido.
+Você envia várias imagens, informa o tamanho de cada uma em **centímetros**, e o sistema gera:
+
+- um **TIFF por peça**, no tamanho exato em cm (DPI gravado no arquivo);
+- uma **montagem.tif** com todas as peças juntas, sem sobras em volta das artes (economiza tecido);
+- uma prévia em PNG e um relatório com o DPI real de cada peça.
+
+## Como abrir
+
+| Sistema | Arquivo |
+|---|---|
+| macOS | clique duas vezes em `iniciar.command` (na 1ª vez: botão direito › Abrir) |
+| Windows | clique duas vezes em `iniciar.bat` |
+
+Requer Python 3.9+ (funciona com o comando `python`, `python3` ou `py`).
+O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http://127.0.0.1:8765`.
+
+## Recursos
+
+- Upload de várias imagens (arrastar e soltar), com miniatura e campos de largura/altura em cm
+- Cadeado de proporção, encaixe (ajustar / preencher / esticar), rotação, remoção de fundo branco
+- Selo de qualidade com os DPI reais no tamanho pedido
+- Prévia da montagem ao vivo; 150 / 300 / 600 DPI; espaço entre peças; largura máxima da folha (ex.: rolo DTF)
+
+## Qualidade
+
+Reamostragem Lanczos com alfa pré-multiplicado, rotação feita já no tamanho final, cores convertidas
+para sRGB com perfil ICC embutido e TIFF com compressão LZW (sem perdas).
+
+## Estrutura
+
+```
+iniciar.bat / iniciar.command   lançadores
+sistema/
+  app.py               servidor web (Flask)
+  processamento.py     dimensionamento, remoção de fundo e montagem
+  templates/index.html interface
+  requirements.txt
+```

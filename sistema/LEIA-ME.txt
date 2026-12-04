@@ -1,0 +1,28 @@
+PATCHWORK TIFF
+==============
+
+COMO ABRIR
+  Mac:     clique duas vezes em  iniciar.command
+           (se o Mac bloquear na primeira vez: botão direito > Abrir > Abrir)
+  Windows: clique duas vezes em  iniciar.bat
+           (precisa do Python 3 instalado: https://www.python.org/downloads/
+            marque "Add python.exe to PATH" durante a instalação)
+
+  Na primeira vez ele baixa as bibliotecas (precisa de internet, ~1 minuto).
+  Depois, o navegador abre sozinho em http://127.0.0.1:8765
+  Para encerrar, feche a janela do terminal.
+
+COMO USAR
+  1. Arraste as imagens para a página.
+  2. Em cada imagem, informe largura e altura em cm (o cadeado 🔗 mantém a proporção).
+  3. Escolha o encaixe: ajustar (sem distorcer), preencher (corta) ou esticar.
+  4. Clique em "Processar e baixar": vem um .zip com
+       montagem.tif        todas as peças juntas, no tamanho real
+       <nome>.tif          cada peça individual, no tamanho em cm pedido
+       montagem_previa.png prévia leve para conferência
+       relatorio.json      medidas e DPI real de cada peça
+  Uma cópia também fica na pasta "sistema/saidas".
+
+QUALIDADE
+  O selo de cada imagem mostra os "DPI reais": se estiver vermelho, a foto é pequena
+  para aquele tamanho. Use o arquivo original em alta resolução sempre que possível.

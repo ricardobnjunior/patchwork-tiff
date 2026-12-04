@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patchwork TIFF</title>
+<style>
+  :root {
+    --bg: #f6f2ec; --card: #ffffff; --ink: #2b2622; --muted: #7a7068; --line: #e6ddd2;
+    --accent: #c2412d; --accent-ink: #ffffff; --accent-soft: #fbe9e4; --navy: #23396b;
+    --ok: #2f7d4f; --ok-soft: #e3f3e9; --warn: #a56a00; --warn-soft: #fdf1d8; --bad: #b3261e; --bad-soft: #fbe3e1;
+    --radius: 14px; --shadow: 0 1px 2px rgba(60,40,20,.06), 0 6px 24px rgba(60,40,20,.06);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  header { background: var(--navy); color: #fff; padding: 22px 32px; display: flex; align-items: center; gap: 16px;
+           background-image: repeating-linear-gradient(90deg, transparent 0 18px, rgba(255,255,255,.05) 18px 20px); }
+  header .logo { width: 44px; height: 44px; border-radius: 10px; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden;
+                 border: 2px dashed rgba(255,255,255,.7); }
+  header .logo span:nth-child(1){background:#c2412d} header .logo span:nth-child(2){background:#f1e4cf}
+  header .logo span:nth-child(3){background:#f1e4cf} header .logo span:nth-child(4){background:#3c5ba8}
+  header h1 { font-size: 22px; margin: 0; letter-spacing: .2px; }
+  header p { margin: 2px 0 0; opacity: .8; font-size: 14px; }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 24px 120px; display: grid; grid-template-columns: 1fr 380px; gap: 24px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); border: 1px solid var(--line); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; }
+
+  .drop { border: 2px dashed #cdbfae; border-radius: var(--radius); padding: 34px 20px; text-align: center; cursor: pointer;
+          background: #fffdf9; transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop strong { font-size: 17px; display: block; margin-bottom: 4px; }
+  .drop small { color: var(--muted); }
+  .drop svg { width: 40px; height: 40px; color: var(--accent); margin-bottom: 8px; }
+
+  #lista { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; }
+  .peca { display: grid; grid-template-columns: 170px 1fr; gap: 18px; padding: 16px; position: relative; }
+  @media (max-width: 640px) { .peca { grid-template-columns: 1fr; } }
+  .thumb { width: 170px; height: 170px; border-radius: 10px; display: grid; place-items: center; overflow: hidden;
+           background: conic-gradient(#eee 25%, #fff 0 50%, #eee 0 75%, #fff 0) 0 0/16px 16px; border: 1px solid var(--line); }
+  .thumb img { max-width: 100%; max-height: 100%; }
+  .thumb .spin { width: 28px; height: 28px; }
+  .topo { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .topo input.nome { flex: 1; font-weight: 600; font-size: 16px; border: 1px solid transparent; padding: 4px 6px; border-radius: 6px; background: transparent; color: var(--ink); }
+  .topo input.nome:hover, .topo input.nome:focus { border-color: var(--line); background: #fff; outline: none; }
+  .icone { border: 1px solid var(--line); background: #fff; border-radius: 8px; width: 32px; height: 32px; cursor: pointer;
+           color: var(--muted); font-size: 15px; display: grid; place-items: center; }
+  .icone:hover { color: var(--ink); border-color: #cbbcaa; }
+  .icone.remover:hover { color: var(--bad); border-color: var(--bad); }
+  .campos { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  .entrada { position: relative; }
+  .entrada input, select { width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 9px 36px 9px 11px; font-size: 16px;
+          font-weight: 600; background: #fff; color: var(--ink); }
+  select { padding-right: 11px; font-size: 14px; font-weight: 500; }
+  .entrada span { position: absolute; right: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 13px; pointer-events: none; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .trava { margin-bottom: 4px; }
+  .trava.ativa { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .linha2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; margin-top: 12px; }
+  .giro { display: flex; gap: 6px; align-items: center; }
+  .giro .entrada { flex: 1; }
+  .rodape-peca { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .check { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--ink); font-size: 13px; }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .selo { padding: 3px 9px; border-radius: 99px; font-weight: 600; font-size: 12px; }
+  .selo.ok { background: var(--ok-soft); color: var(--ok); } .selo.warn { background: var(--warn-soft); color: var(--warn); }
+  .selo.bad { background: var(--bad-soft); color: var(--bad); }
+  .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; text-decoration: underline; }
+  .vazio { text-align: center; color: var(--muted); padding: 26px; }
+
+  aside { display: flex; flex-direction: column; gap: 18px; }
+  aside .card { padding: 18px; }
+  @media (min-width: 1001px) { aside { position: sticky; top: 16px; align-self: start; } }
+  .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grade .full { grid-column: 1 / -1; }
+  .dica { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  canvas { width: 100%; border-radius: 10px; background: #efe8de; display: block; }
+  .total { display: flex; justify-content: space-between; margin-top: 10px; font-size: 14px; }
+  .total b { font-size: 16px; }
+
+  .barra { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.92); backdrop-filter: blur(8px);
+           border-top: 1px solid var(--line); padding: 14px 24px; display: flex; justify-content: center; gap: 16px; align-items: center; z-index: 5; }
+  .barra .resumo { color: var(--muted); font-size: 14px; }
+  .btn { background: var(--accent); color: var(--accent-ink); border: none; border-radius: 11px; padding: 14px 28px; font-size: 16px;
+         font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; box-shadow: 0 4px 14px rgba(194,65,45,.3); }
+  .btn:hover { filter: brightness(1.05); }
+  .btn:disabled { background: #cbbfb3; box-shadow: none; cursor: not-allowed; }
+  .spin { width: 18px; height: 18px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: gira .8s linear infinite; }
+  .thumb .spin { border-color: #e6ddd2; border-top-color: var(--accent); }
+  @keyframes gira { to { transform: rotate(360deg); } }
+
+  #resultado table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  #resultado td, #resultado th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  #resultado th { color: var(--muted); font-weight: 600; }
+  #resultado .pasta { font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 8px; }
+  .aviso { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: var(--bad); color: #fff; padding: 12px 18px;
+           border-radius: 10px; box-shadow: var(--shadow); z-index: 10; max-width: 90vw; display: none; }
+  .aviso.ok { background: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><span></span><span></span><span></span><span></span></div>
+  <div>
+    <h1>Patchwork TIFF</h1>
+    <p>Envie as artes, informe o tamanho em centímetros e baixe os TIFFs prontos para impressão.</p>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="card" style="padding:18px">
+      <div class="drop" id="drop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <strong>Arraste as imagens aqui ou clique para escolher</strong>
+        <small>JPG, PNG, TIFF, WEBP… várias de uma vez</small>
+        <input type="file" id="arquivo" accept="image/*,.tif,.tiff" multiple hidden>
+      </div>
+      <div id="lista"><div class="vazio" id="vazio">Nenhuma imagem ainda.</div></div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Configurações da impressão</h2>
+      <div class="grade">
+        <div class="full">
+          <label for="dpi">Resolução</label>
+          <select id="dpi">
+            <option value="150">150 DPI (rascunho)</option>
+            <option value="300" selected>300 DPI (padrão de estampa, recomendado)</option>
+            <option value="600">600 DPI (máxima; arquivos bem maiores)</option>
+          </select>
+        </div>
+        <div>
+          <label for="espaco">Espaço entre peças</label>
+          <div class="entrada"><input id="espaco" type="number" min="0" step="0.5" value="1"><span>cm</span></div>
+        </div>
+        <div>
+          <label for="folha">Largura máx. da folha</label>
+          <div class="entrada"><input id="folha" type="number" min="0" step="1" placeholder="livre"><span>cm</span></div>
+        </div>
+        <div class="full dica">A montagem usa só a área de cada arte (sem sobras) e não tem margem externa; o espaço fica apenas entre as peças.<br>Largura da folha: deixe vazio para tudo numa linha, ou use a largura do rolo (ex.: 58 cm no DTF) para quebrar linhas.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Prévia da montagem</h2>
+      <canvas id="previa" width="760" height="300"></canvas>
+      <div class="total"><span>Tamanho final</span><b id="tamanho-total">—</b></div>
+    </div>
+
+    <div class="card" id="resultado" hidden></div>
+  </aside>
+</main>
+
+<div class="barra">
+  <span class="resumo" id="resumo">Adicione imagens para começar</span>
+  <button class="btn" id="processar" disabled>Processar e baixar</button>
+</div>
+<div class="aviso" id="aviso"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const CM = 2.54;
+let pecas = [];          // estado de cada imagem
+let enviando = 0;
+const imgs = {};         // miniaturas carregadas (para a prévia)
+
+const fmt = (n, c = 1) => Number(n).toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
+const arred = n => Math.round(n * 10) / 10;
+const dpiAtual = () => +$('#dpi').value;
+
+function aviso(msg, ok = false) {
+  const el = $('#aviso'); el.textContent = msg; el.className = 'aviso' + (ok ? ' ok' : ''); el.style.display = 'block';
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 6000);
+}
+
+// ---------- upload ----------
+const drop = $('#drop');
+drop.onclick = () => $('#arquivo').click();
+$('#arquivo').onchange = e => { enviar([...e.target.files]); e.target.value = ''; };
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => enviar([...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /\.tiff?$/i.test(f.name))));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => e.preventDefault());
+
+async function enviar(arquivos) {
+  for (const f of arquivos) {
+    const p = { tmp: crypto.randomUUID(), nome: f.name.replace(/\.[^.]+$/, ''), carregando: true,
+                largura_cm: 10, altura_cm: 10, travar: true, modo: 'ajustar', girar: 0, remover_fundo: true };
+    pecas.push(p); criarCartao(p);
+    enviando++; atualizar();
+    const fd = new FormData(); fd.append('arquivo', f);
+    try {
+      const r = await fetch('/api/upload', { method: 'POST', body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.erro);
+      Object.assign(p, { id: d.id, largura_px: d.largura_px, altura_px: d.altura_px, miniatura: d.miniatura, carregando: false });
+      p.altura_cm = arred(p.largura_cm * d.altura_px / d.largura_px);
+      atualizarCartao(p, true);
+    } catch (err) {
+      aviso(err.message || 'falha no envio'); removerPeca(p);
+    }
+    enviando--; atualizar();
+  }
+}
+
+async function reanalisar(p) {
+  p.carregando = true; atualizarCartao(p); atualizar();
+  const meu = p.versao = (p.versao || 0) + 1;
+  try {
+    const r = await fetch('/api/analisar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: p.id, girar: p.girar, remover_fundo: p.remover_fundo }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro);
+    if (meu !== p.versao) return;
+    Object.assign(p, { largura_px: d.largura_px, altura_px: d.altura_px, miniatura: d.miniatura });
+    if (p.travar) p.altura_cm = arred(p.largura_cm * d.altura_px / d.largura_px);
+  } catch (err) { aviso(err.message); }
+  if (meu === p.versao) { p.carregando = false; atualizarCartao(p, true); atualizar(); }
+}
+
+// ---------- cartões ----------
+function criarCartao(p) {
+  $('#vazio')?.remove();
+  const el = document.createElement('div');
+  el.className = 'card peca'; el.id = 'p-' + p.tmp;
+  el.innerHTML = `
+    <div class="thumb"><div class="spin"></div></div>
+    <div>
+      <div class="topo">
+        <input class="nome" value="" title="Nome do arquivo de saída">
+        <button class="icone sobe" title="Mover para cima">↑</button>
+        <button class="icone desce" title="Mover para baixo">↓</button>
+        <button class="icone remover" title="Remover">✕</button>
+      </div>
+      <div class="campos">
+        <div><label>Largura</label><div class="entrada"><input class="larg" type="number" min="0.1" step="0.1"><span>cm</span></div></div>
+        <button class="icone trava" title="Manter proporção da arte">🔗</button>
+        <div><label>Altura</label><div class="entrada"><input class="alt" type="number" min="0.1" step="0.1"><span>cm</span></div></div>
+      </div>
+      <div class="linha2">
+        <div><label>Encaixe na área</label>
+          <select class="modo">
+            <option value="ajustar">Ajustar inteira (sem distorcer)</option>
+            <option value="cortar">Preencher (corta o excesso)</option>
+            <option value="esticar">Esticar (distorce)</option>
+          </select></div>
+        <div><label>Girar</label>
+          <div class="giro">
+            <button class="icone g-esq" title="Girar 90° anti-horário">↺</button>
+            <div class="entrada"><input class="graus" type="number" step="1" value="0"><span>°</span></div>
+            <button class="icone g-dir" title="Girar 90° horário">↻</button>
+          </div></div>
+      </div>
+      <div class="rodape-peca">
+        <label class="check" style="margin:0"><input type="checkbox" class="fundo" checked> Remover fundo branco</label>
+        <span class="info"></span>
+        <span class="selo"></span>
+      </div>
+    </div>`;
+  $('#lista').appendChild(el);
+  const q = s => el.querySelector(s);
+  q('.nome').value = p.nome;
+  q('.nome').oninput = e => { p.nome = e.target.value; };
+  q('.larg').oninput = e => { p.largura_cm = +e.target.value;
+    if (p.travar && p.largura_px) { p.altura_cm = arred(p.largura_cm * p.altura_px / p.largura_px); q('.alt').value = p.altura_cm; }
+    atualizarCartao(p); atualizar(); };
+  q('.alt').oninput = e => { p.altura_cm = +e.target.value;
+    if (p.travar && p.altura_px) { p.largura_cm = arred(p.altura_cm * p.largura_px / p.altura_px); q('.larg').value = p.largura_cm; }
+    atualizarCartao(p); atualizar(); };
+  q('.trava').onclick = () => { p.travar = !p.travar;
+    if (p.travar && p.largura_px) { p.altura_cm = arred(p.largura_cm * p.altura_px / p.largura_px); }
+    atualizarCartao(p, true); atualizar(); };
+  q('.modo').onchange = e => { p.modo = e.target.value; atualizarCartao(p); atualizar(); };
+  const mudarGiro = g => { p.girar = ((g % 360) + 540) % 360 - 180; q('.graus').value = p.girar;
+    clearTimeout(p._t); p._t = setTimeout(() => reanalisar(p), 350); };
+  q('.graus').oninput = e => mudarGiro(+e.target.value || 0);
+  q('.g-esq').onclick = () => mudarGiro(p.girar + 90);
+  q('.g-dir').onclick = () => mudarGiro(p.girar - 90);
+  q('.fundo').onchange = e => { p.remover_fundo = e.target.checked; reanalisar(p); };
+  q('.remover').onclick = () => removerPeca(p);
+  q('.sobe').onclick = () => mover(p, -1);
+  q('.desce').onclick = () => mover(p, 1);
+  atualizarCartao(p, true);
+}
+
+function avaliar(p) {
+  // fator de ampliação e DPI real que a arte terá no tamanho pedido
+  if (!p.largura_px || !(p.largura_cm > 0) || !(p.altura_cm > 0)) return null;
+  const dpi = dpiAtual();
+  const sx = p.largura_cm / CM * dpi / p.largura_px, sy = p.altura_cm / CM * dpi / p.altura_px;
+  const escala = p.modo === 'ajustar' ? Math.min(sx, sy) : Math.max(sx, sy);
+  return { escala, dpiReal: Math.round(dpi / escala) };
+}
+
+function atualizarCartao(p, campos = false) {
+  const el = document.getElementById('p-' + p.tmp); if (!el) return;
+  const q = s => el.querySelector(s);
+  q('.thumb').innerHTML = p.carregando || !p.miniatura ? '<div class="spin"></div>' : `<img src="${p.miniatura}" alt="">`;
+  if (p.miniatura && imgs[p.tmp]?.src !== p.miniatura) { const im = new Image(); im.onload = desenhar; im.src = p.miniatura; imgs[p.tmp] = im; }
+  if (campos) { q('.larg').value = p.largura_cm; q('.alt').value = p.altura_cm; q('.graus').value = p.girar; q('.modo').value = p.modo; }
+  q('.trava').classList.toggle('ativa', p.travar);
+  q('.trava').textContent = p.travar ? '🔗' : '⛓️‍💥';
+  const dpi = dpiAtual();
+  if (p.largura_px) {
+    q('.info').innerHTML = `Arte: ${p.largura_px}×${p.altura_px} px · nativo a ${dpi} DPI = ${fmt(p.largura_px / dpi * CM)}×${fmt(p.altura_px / dpi * CM)} cm
+      <button class="link usar">usar</button>`;
+    q('.usar').onclick = () => { p.largura_cm = arred(p.largura_px / dpi * CM); p.altura_cm = arred(p.altura_px / dpi * CM); atualizarCartao(p, true); atualizar(); };
+  }
+  if (p.largura_px && p.modo === 'ajustar' && p.largura_cm > 0 && p.altura_cm > 0) {
+    const [w, h] = naFolha(p);
+    if (Math.abs(w - p.largura_cm) > 0.05 || Math.abs(h - p.altura_cm) > 0.05)
+      q('.info').insertAdjacentHTML('beforeend', ` · <b>na folha: ${fmt(w)}×${fmt(h)} cm</b> (sobra removida)`);
+  }
+  const a = avaliar(p), selo = q('.selo');
+  if (!a) { selo.className = 'selo'; selo.textContent = ''; return; }
+  if (a.escala <= 1.05) { selo.className = 'selo ok'; selo.textContent = `Qualidade ótima · ${a.dpiReal} DPI reais`; }
+  else if (a.escala <= 2) { selo.className = 'selo warn'; selo.textContent = `Ampliada ${fmt(a.escala)}× · ${a.dpiReal} DPI reais`; }
+  else { selo.className = 'selo bad'; selo.textContent = `Ampliada ${fmt(a.escala)}× · ${a.dpiReal} DPI reais (pode perder nitidez)`; }
+  selo.title = 'DPI reais = quantos pontos da imagem original existem por polegada no tamanho pedido. Abaixo de ~150 a ampliação costuma ficar visível.';
+}
+
+function removerPeca(p) {
+  pecas = pecas.filter(x => x !== p); delete imgs[p.tmp];
+  document.getElementById('p-' + p.tmp)?.remove();
+  if (!pecas.length) $('#lista').innerHTML = '<div class="vazio" id="vazio">Nenhuma imagem ainda.</div>';
+  atualizar();
+}
+
+function mover(p, d) {
+  const i = pecas.indexOf(p), j = i + d;
+  if (j < 0 || j >= pecas.length) return;
+  [pecas[i], pecas[j]] = [pecas[j], pecas[i]];
+  pecas.forEach(x => $('#lista').appendChild(document.getElementById('p-' + x.tmp)));
+  atualizar();
+}
+
+// ---------- prévia da montagem (mesmo algoritmo do servidor, em cm) ----------
+// tamanho que a peça ocupa na folha: só a arte, sem a sobra transparente do "ajustar"
+function naFolha(p) {
+  const W = p.largura_cm || 0, H = p.altura_cm || 0;
+  if (p.modo !== 'ajustar' || !p.largura_px) return [W, H];
+  const s = Math.min(W / p.largura_px, H / p.altura_px);
+  return [p.largura_px * s, p.altura_px * s];
+}
+
+function layout() {
+  const esp = +$('#espaco').value || 0, folha = +$('#folha').value || 0;
+  let x = 0, y = 0, hLinha = 0, wTotal = 0; const pos = [];
+  for (const p of pecas) {
+    const [w, h] = naFolha(p);
+    if (folha && x > 0 && x + w > folha) { x = 0; y += hLinha + esp; hLinha = 0; }
+    pos.push({ p, x, y, w, h }); wTotal = Math.max(wTotal, x + w); x += w + esp; hLinha = Math.max(hLinha, h);
+  }
+  return { pos, W: wTotal, H: y + hLinha };
+}
+
+function desenhar() {
+  const cv = $('#previa'), ctx = cv.getContext('2d');
+  const { pos, W, H } = layout();
+  const largCss = cv.clientWidth || 340;
+  const esc = Math.min(largCss / (W || 1), 420 / (H || 1));
+  cv.style.height = Math.max(120, H * esc) + 'px';
+  const r = window.devicePixelRatio || 1;
+  cv.width = largCss * r; cv.height = Math.max(120, H * esc) * r;
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!pecas.length) { $('#tamanho-total').textContent = '—'; return; }
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W * esc, H * esc);
+  for (const { p, x, y, w, h } of pos) {
+    const bx = x * esc, by = y * esc, bw = w * esc, bh = h * esc, im = imgs[p.tmp];
+    if (im && im.complete && !p.carregando && bw > 0 && bh > 0) {
+      ctx.save(); ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
+      let dw = bw, dh = bh;
+      if (p.modo === 'cortar') {
+        const s = Math.max(bw / im.width, bh / im.height);
+        dw = im.width * s; dh = im.height * s;
+      }
+      ctx.drawImage(im, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh); ctx.restore();
+    }
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#c2412d'; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, by + .5, bw - 1, bh - 1);
+    ctx.setLineDash([]);
+    if (bw > 46 && bh > 16) {
+      const txt = `${fmt(w)}×${fmt(h)}`; ctx.font = '600 10px system-ui, sans-serif';
+      const tw = ctx.measureText(txt).width + 8;
+      ctx.fillStyle = 'rgba(35,57,107,.85)'; ctx.fillRect(bx + 2, by + 2, tw, 15);
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, bx + 6, by + 13);
+    }
+  }
+  $('#tamanho-total').textContent = `${fmt(W)} × ${fmt(H)} cm`;
+}
+
+function atualizar() {
+  const prontas = pecas.filter(p => p.id && !p.carregando);
+  const validas = pecas.length > 0 && enviando === 0 && prontas.length === pecas.length &&
+                  pecas.every(p => p.largura_cm > 0 && p.altura_cm > 0);
+  const botao = $('#processar');
+  if (!botao.dataset.ocupado) botao.disabled = !validas;
+  const { W, H } = layout();
+  $('#resumo').textContent = !pecas.length ? 'Adicione imagens para começar'
+    : enviando ? `Analisando ${enviando} imagem(ns)…`
+    : `${pecas.length} imagem(ns) · folha de ${fmt(W)} × ${fmt(H)} cm a ${dpiAtual()} DPI`;
+  desenhar();
+}
+
+['#dpi', '#espaco', '#folha'].forEach(s => $(s).addEventListener('input', () => { pecas.forEach(p => atualizarCartao(p)); atualizar(); }));
+window.addEventListener('resize', desenhar);
+
+// ---------- processar ----------
+$('#processar').onclick = async () => {
+  const botao = $('#processar');
+  botao.dataset.ocupado = '1'; botao.disabled = true;
+  botao.innerHTML = '<span class="spin"></span> Processando em qualidade máxima…';
+  try {
+    const corpo = { dpi: dpiAtual(), espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
+      pecas: pecas.map(p => ({ id: p.id, nome: p.nome, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
+                               modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo })) };
+    const r = await fetch('/api/processar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.erro || 'falha ao processar'); }
+    const blob = await r.blob();
+    const nome = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/)?.[1] || 'patchwork.zip';
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    const rel = JSON.parse(decodeURIComponent(escape(atob(r.headers.get('X-Relatorio')))));
+    mostrarResultado(rel, r.headers.get('X-Pasta'), nome);
+    aviso('Pronto! O download do .zip começou.', true);
+  } catch (err) {
+    aviso(err.message);
+  } finally {
+    delete botao.dataset.ocupado; botao.textContent = 'Processar e baixar'; atualizar();
+  }
+};
+
+function mostrarResultado(rel, pasta, nome) {
+  const el = $('#resultado'); el.hidden = false;
+  const m = rel.montagem;
+  el.innerHTML = `<h2>Último resultado</h2>
+    <div><b>montagem.tif</b> · ${fmt(m.largura_cm)} × ${fmt(m.altura_cm)} cm · ${m.pixels} px · ${m.dpi} DPI</div>
+    <table><tr><th>Peça</th><th>TIFF individual</th><th>Na montagem</th><th>DPI reais</th></tr>
+    ${rel.pecas.map(p => `<tr><td>${p.nome}.tif</td><td>${fmt(p.largura_cm)} × ${fmt(p.altura_cm)} cm</td><td>${fmt(p.na_montagem_cm[0])} × ${fmt(p.na_montagem_cm[1])} cm</td><td>${p.dpi_efetivo}</td></tr>`).join('')}
+    </table>
+    <div class="pasta">Baixado: ${nome}<br>Cópia salva em: ${pasta}</div>`;
+}
+
+atualizar();
+</script>
+</body>
+</html>
