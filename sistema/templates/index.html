@@ -218,10 +218,10 @@ async function reanalisar(p) {
     const d = await r.json();
     if (!r.ok) throw new Error(d.erro);
     if (meu !== p.versao) return;
+    // Só atualiza a proporção da arte; as medidas em cm definidas pelo usuário nunca mudam aqui.
     Object.assign(p, { largura_px: d.largura_px, altura_px: d.altura_px, miniatura: d.miniatura });
-    if (p.travar) p.altura_cm = arred(p.largura_cm * d.altura_px / d.largura_px);
   } catch (err) { aviso(err.message); }
-  if (meu === p.versao) { p.carregando = false; atualizarCartao(p, true); atualizar(); }
+  if (meu === p.versao) { p.carregando = false; atualizarCartao(p); atualizar(); }
 }
 
 // ---------- cartões ----------
@@ -277,11 +277,19 @@ function criarCartao(p) {
     if (p.travar && p.largura_px) { p.altura_cm = arred(p.largura_cm * p.altura_px / p.largura_px); }
     atualizarCartao(p, true); atualizar(); };
   q('.modo').onchange = e => { p.modo = e.target.value; atualizarCartao(p); atualizar(); };
-  const mudarGiro = g => { p.girar = ((g % 360) + 540) % 360 - 180; q('.graus').value = p.girar;
-    clearTimeout(p._t); p._t = setTimeout(() => reanalisar(p), 350); };
-  q('.graus').oninput = e => mudarGiro(+e.target.value || 0);
-  q('.g-esq').onclick = () => mudarGiro(p.girar + 90);
-  q('.g-dir').onclick = () => mudarGiro(p.girar - 90);
+  const normalizar = g => ((g % 360) + 540) % 360 - 180;
+  const mudarGiro = (g, reescrever) => {
+    const novo = normalizar(g);
+    if (reescrever) q('.graus').value = novo;
+    if (novo === p.girar) return;
+    p.girar = novo;
+    clearTimeout(p._t); p._t = setTimeout(() => reanalisar(p), 400);
+  };
+  // enquanto digita, não reescreve o campo (permite digitar "-", "-4", "-45"...)
+  q('.graus').oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) mudarGiro(v, false); };
+  q('.graus').onblur = e => { q('.graus').value = p.girar; };
+  q('.g-esq').onclick = () => mudarGiro(p.girar + 90, true);
+  q('.g-dir').onclick = () => mudarGiro(p.girar - 90, true);
   q('.fundo').onchange = e => { p.remover_fundo = e.target.checked; reanalisar(p); };
   q('.remover').onclick = () => removerPeca(p);
   q('.sobe').onclick = () => mover(p, -1);
