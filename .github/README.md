@@ -14,6 +14,20 @@ Você envia várias imagens, informa o tamanho de cada uma em **centímetros**, 
 | macOS | clique duas vezes em `iniciar.command` (na 1ª vez: botão direito › Abrir) |
 | Windows | clique duas vezes em `iniciar.bat` |
 
+### Mac: "iniciar.command não foi aberto"
+
+Arquivos baixados da internet ficam em quarentena no macOS (Gatekeeper). Libere **uma única vez**:
+
+- **macOS 15 ou mais novo:** dê dois cliques (aparece o aviso, clique em *Concluído*), abra
+  *Ajustes do Sistema › Privacidade e Segurança*, role até o fim e clique em **Abrir Mesmo Assim**.
+- **macOS 14 ou anterior:** botão direito no arquivo › **Abrir** › **Abrir**.
+- **Pelo Terminal** (libera a pasta toda):
+  ```bash
+  xattr -dr com.apple.quarantine /caminho/para/patchwork-tiff
+  ```
+
+Quem baixa com `git clone` não passa por isso.
+
 Requer Python 3.9+ (funciona com o comando `python`, `python3` ou `py`).
 O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http://127.0.0.1:8765`.
 

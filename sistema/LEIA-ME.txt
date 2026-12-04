@@ -3,7 +3,13 @@ PATCHWORK TIFF
 
 COMO ABRIR
   Mac:     clique duas vezes em  iniciar.command
-           (se o Mac bloquear na primeira vez: botão direito > Abrir > Abrir)
+           Se aparecer "iniciar.command não foi aberto" (arquivo baixado da internet),
+           libere uma única vez de UM destes jeitos:
+             - macOS 15+: Ajustes do Sistema > Privacidade e Segurança > role até o fim >
+               "Abrir Mesmo Assim" (confirme com a senha) e clique duas vezes de novo.
+             - macOS 14 ou anterior: botão direito no arquivo > Abrir > Abrir.
+             - Terminal: digite  xattr -dr com.apple.quarantine  (com espaço no fim),
+               arraste a pasta do projeto para a janela e tecle Enter.
   Windows: clique duas vezes em  iniciar.bat
            (precisa do Python 3 instalado: https://www.python.org/downloads/
             marque "Add python.exe to PATH" durante a instalação)
