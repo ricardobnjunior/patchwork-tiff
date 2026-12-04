@@ -14,7 +14,7 @@ COMO ABRIR
 
 COMO USAR
   1. Arraste as imagens para a página.
-  2. Em cada imagem, informe largura e altura em cm (o cadeado 🔗 mantém a proporção).
+  2. Em cada imagem, informe largura e altura em cm (marque "Manter proporção" se quiser que uma acompanhe a outra).
   3. Escolha o encaixe: ajustar (sem distorcer), preencher (corta) ou esticar.
   4. Clique em "Processar e baixar": vem um .zip com
        montagem.tif        todas as peças juntas, no tamanho real

@@ -20,7 +20,7 @@ O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http:
 ## Recursos
 
 - Upload de várias imagens (arrastar e soltar), com miniatura e campos de largura/altura em cm
-- Cadeado de proporção, encaixe (ajustar / preencher / esticar), rotação, remoção de fundo branco
+- Opção "Manter proporção" (liga/desliga por imagem), encaixe (ajustar / preencher / esticar), rotação, remoção de fundo branco
 - Selo de qualidade com os DPI reais no tamanho pedido
 - Prévia da montagem ao vivo; 150 / 300 / 600 DPI; espaço entre peças; largura máxima da folha (ex.: rolo DTF)
 
