@@ -68,6 +68,10 @@
   .selo.ok { background: var(--ok-soft); color: var(--ok); } .selo.warn { background: var(--warn-soft); color: var(--warn); }
   .selo.bad { background: var(--bad-soft); color: var(--bad); }
   .link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; text-decoration: underline; }
+  .alerta { margin-top: 10px; padding: 10px 12px; border-radius: 9px; background: var(--warn-soft); color: #6b4a00; font-size: 13px; }
+  .alerta button { margin: 6px 6px 0 0; border: 1px solid #e2c27a; background: #fff; color: #6b4a00; border-radius: 7px;
+                   padding: 4px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .alerta button:hover { border-color: var(--warn); }
   .vazio { text-align: center; color: var(--muted); padding: 26px; }
 
   aside { display: flex; flex-direction: column; gap: 18px; }
@@ -263,6 +267,7 @@ function criarCartao(p) {
         <span class="info"></span>
         <span class="selo"></span>
       </div>
+      <div class="alerta" hidden></div>
     </div>`;
   $('#lista').appendChild(el);
   const q = s => el.querySelector(s);
@@ -320,10 +325,24 @@ function atualizarCartao(p, campos = false) {
       <button class="link usar">usar</button>`;
     q('.usar').onclick = () => { p.largura_cm = arred(p.largura_px / dpi * CM); p.altura_cm = arred(p.altura_px / dpi * CM); atualizarCartao(p, true); atualizar(); };
   }
+  // aviso quando a área pedida não tem a proporção da arte (no modo "ajustar")
+  const alerta = q('.alerta'); alerta.hidden = true;
   if (p.largura_px && p.modo === 'ajustar' && p.largura_cm > 0 && p.altura_cm > 0) {
     const [w, h] = naFolha(p);
-    if (Math.abs(w - p.largura_cm) > 0.05 || Math.abs(h - p.altura_cm) > 0.05)
-      q('.info').insertAdjacentHTML('beforeend', ` · <b>na folha: ${fmt(w)}×${fmt(h)} cm</b> (sobra removida)`);
+    if (Math.abs(w - p.largura_cm) > 0.05 || Math.abs(h - p.altura_cm) > 0.05) {
+      const r = p.altura_px / p.largura_px;
+      const opA = [p.largura_cm, arred(p.largura_cm * r)];   // mantém a largura
+      const opB = [arred(p.altura_cm / r), p.altura_cm];     // mantém a altura
+      alerta.hidden = false;
+      alerta.innerHTML = `⚠ A arte${p.girar ? ' (girada)' : ''} não tem a proporção de ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} cm.
+        Sem distorcer, ela ocupa <b>${fmt(w)}×${fmt(h)} cm</b> (é o que vai para a montagem).<br>
+        <button class="opA">Usar ${fmt(opA[0])}×${fmt(opA[1])} cm</button><button class="opB">Usar ${fmt(opB[0])}×${fmt(opB[1])} cm</button><button class="opE">Esticar para ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} (distorce)</button><button class="opC">Preencher ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} (corta)</button>`;
+      const aplicar = (lw, lh, modo) => { if (lw) { p.largura_cm = lw; p.altura_cm = lh; } if (modo) p.modo = modo; atualizarCartao(p, true); atualizar(); };
+      alerta.querySelector('.opA').onclick = () => aplicar(...opA);
+      alerta.querySelector('.opB').onclick = () => aplicar(...opB);
+      alerta.querySelector('.opE').onclick = () => aplicar(0, 0, 'esticar');
+      alerta.querySelector('.opC').onclick = () => aplicar(0, 0, 'cortar');
+    }
   }
   const a = avaliar(p), selo = q('.selo');
   if (!a) { selo.className = 'selo'; selo.textContent = ''; return; }
