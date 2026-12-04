@@ -4,7 +4,7 @@ Cuidados de qualidade:
 - reamostragem Lanczos (a de melhor qualidade do Pillow), com alfa pré-multiplicado (sem halos);
 - com rotação, a arte é ampliada primeiro e girada já no tamanho final (bordas mais limpas);
 - cores convertidas para sRGB e perfil ICC sRGB embutido em todos os TIFFs;
-- TIFF com compressão LZW (sem perdas) e DPI gravado, para a gráfica ler o tamanho em cm.
+- saída sem perdas (TIFF Deflate/LZW com preditor ou PNG) e DPI gravado, para a gráfica ler o tamanho em cm.
 """
 from __future__ import annotations
 
@@ -390,8 +390,31 @@ def gerar_previa(itens: list[dict], espaco_cm: float, largura_folha_cm: float | 
             "sobreposicoes": layout["sobreposicoes"], "fora_da_folha": layout["fora_da_folha"]}
 
 
+FORMATOS = {
+    # todos sem perda: a imagem salva é idêntica pixel a pixel
+    "tiff": ("tif", "TIFF Deflate + preditor (padrão, ~45% menor que LZW)"),
+    "tiff_lzw": ("tif", "TIFF LZW + preditor (compatibilidade máxima)"),
+    "png": ("png", "PNG (o menor arquivo)"),
+}
+PREDITOR_HORIZONTAL = {317: 2}  # tag TIFF Predictor=2: comprime muito melhor imagens contínuas
+
+
+def extensao(formato: str) -> str:
+    return FORMATOS.get(formato, FORMATOS["tiff"])[0]
+
+
+def salvar(img: Image.Image, destino, dpi: int, formato: str = "tiff") -> None:
+    """Salva sem perda, com DPI gravado (tamanho em cm) e perfil sRGB."""
+    if formato == "png":
+        img.save(destino, format="PNG", dpi=(dpi, dpi), icc_profile=SRGB_ICC, compress_level=6)
+    else:
+        comp = "tiff_lzw" if formato == "tiff_lzw" else "tiff_adobe_deflate"
+        img.save(destino, format="TIFF", dpi=(dpi, dpi), compression=comp, icc_profile=SRGB_ICC,
+                 tiffinfo=PREDITOR_HORIZONTAL)
+
+
 def salvar_tiff(img: Image.Image, destino, dpi: int) -> None:
-    img.save(destino, format="TIFF", dpi=(dpi, dpi), compression="tiff_lzw", icc_profile=SRGB_ICC)
+    salvar(img, destino, dpi, "tiff")
 
 
 def nome_seguro(nome: str, usados: set) -> str:
@@ -404,7 +427,8 @@ def nome_seguro(nome: str, usados: set) -> str:
 
 
 def processar(pecas: list[dict], dpi: int, espaco_cm: float, largura_folha_cm: float | None,
-              pasta_saida: Path, contorno: bool = True, permitir_giro: bool = True) -> dict:
+              pasta_saida: Path, contorno: bool = True, permitir_giro: bool = True,
+              formato: str = "tiff") -> dict:
     """pecas: [{caminho, nome, largura_cm, altura_cm, modo, girar, remover_fundo}]"""
     pasta_saida.mkdir(parents=True, exist_ok=True)
 
@@ -414,7 +438,7 @@ def processar(pecas: list[dict], dpi: int, espaco_cm: float, largura_folha_cm: f
         peca, escala = gerar_peca(arte, float(p.get("girar") or 0), float(p["largura_cm"]),
                                   float(p["altura_cm"]), p.get("modo", "ajustar"), dpi)
         nome = nome_seguro(p["nome"], usados)
-        salvar_tiff(peca, pasta_saida / f"{nome}.tif", dpi)
+        salvar(peca, pasta_saida / f"{nome}.{extensao(formato)}", dpi, formato)
         geradas.append(peca)
         itens.append({"arte_peq": reduzir(arte), "cfg": p})
         na_folha = aparar(peca)
@@ -433,7 +457,7 @@ def processar(pecas: list[dict], dpi: int, espaco_cm: float, largura_folha_cm: f
         telas.append(completar(peca, int(round(m.shape[1] * px_cel)), int(round(m.shape[0] * px_cel))))
     montagem = compor(telas, layout, px_cel)
     del telas
-    salvar_tiff(montagem, pasta_saida / "montagem.tif", dpi)
+    salvar(montagem, pasta_saida / f"montagem.{extensao(formato)}", dpi, formato)
     for r, it in zip(relatorio, layout["itens"]):
         r["giro_no_encaixe"] = it["giro"] * 90
 
@@ -445,6 +469,7 @@ def processar(pecas: list[dict], dpi: int, espaco_cm: float, largura_folha_cm: f
     larg, alt = montagem.size
     area = px_cm(larg, dpi) * px_cm(alt, dpi)
     usado = sum(float(np.count_nonzero(np.asarray(g.getchannel("A")) > 0)) for g in geradas) * (CM_POR_POLEGADA / dpi) ** 2
-    return {"montagem": {"largura_cm": round(px_cm(larg, dpi), 2), "altura_cm": round(px_cm(alt, dpi), 2),
+    return {"formato": formato, "extensao": extensao(formato),
+            "montagem": {"largura_cm": round(px_cm(larg, dpi), 2), "altura_cm": round(px_cm(alt, dpi), 2),
                          "pixels": f"{larg}x{alt}", "dpi": dpi, "aproveitamento": round(100 * usado / max(area, 1e-9))},
             "pecas": relatorio}

@@ -52,6 +52,7 @@ def opcoes(d: dict):
     folha = float(d["largura_folha_cm"]) if d.get("largura_folha_cm") else None
     contorno = bool(d.get("encaixe_contorno", True))
     giro = bool(d.get("girar_no_encaixe", True))
+    formato = d.get("formato") if d.get("formato") in proc.FORMATOS else "tiff"
     pecas = []
     for p in d.get("pecas", []):
         if p.get("id") not in arquivos:
@@ -61,7 +62,7 @@ def opcoes(d: dict):
         pecas.append({**p, "caminho": arquivos[p["id"]]["caminho"]})
     if not pecas:
         raise ValueError("envie ao menos uma imagem")
-    return dpi, espaco, folha, contorno, giro, pecas
+    return dpi, espaco, folha, contorno, giro, pecas, formato
 
 
 def analisar(id_: str, graus: float, remover: bool) -> dict:
@@ -120,7 +121,7 @@ def reanalisar():
 def previa():
     d = request.get_json(force=True)
     try:
-        _, espaco, folha, contorno, giro, pecas = opcoes(d)
+        _, espaco, folha, contorno, giro, pecas, _ = opcoes(d)
         itens = [{"arte_peq": arte_reduzida(p["id"], bool(p.get("remover_fundo", True))), "cfg": p} for p in pecas]
         return jsonify(proc.gerar_previa(itens, espaco, folha, contorno, giro))
     except LookupError as e:
@@ -136,11 +137,11 @@ def previa():
 def processar():
     d = request.get_json(force=True)
     try:
-        dpi, espaco, folha, contorno, giro, pecas = opcoes(d)
+        dpi, espaco, folha, contorno, giro, pecas, formato = opcoes(d)
 
         carimbo = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         pasta = SAIDAS / f"patchwork_{carimbo}"
-        relatorio = proc.processar(pecas, dpi, espaco, folha, pasta, contorno, giro)
+        relatorio = proc.processar(pecas, dpi, espaco, folha, pasta, contorno, giro, formato)
         (pasta / "relatorio.json").write_text(json.dumps(relatorio, ensure_ascii=False, indent=2), encoding="utf-8")
 
         zip_path = SAIDAS / f"patchwork_{carimbo}.zip"

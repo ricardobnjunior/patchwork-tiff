@@ -46,7 +46,8 @@ O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http:
 ## Qualidade
 
 Reamostragem Lanczos com alfa pré-multiplicado, rotação feita já no tamanho final, cores convertidas
-para sRGB com perfil ICC embutido e TIFF com compressão LZW (sem perdas).
+para sRGB com perfil ICC embutido. Arquivos sem perda e leves: TIFF Deflate + preditor (padrão, ~40-50% menor
+que TIFF LZW comum), TIFF LZW + preditor (compatibilidade máxima) ou PNG — todos idênticos pixel a pixel.
 
 ## Estrutura
 

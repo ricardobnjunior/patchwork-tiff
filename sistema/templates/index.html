@@ -157,6 +157,14 @@
             <option value="600">600 DPI (máxima; arquivos bem maiores)</option>
           </select>
         </div>
+        <div class="full">
+          <label for="formato">Formato do arquivo (todos sem perda de qualidade)</label>
+          <select id="formato">
+            <option value="tiff" selected>TIFF compactado (recomendado, ~45% mais leve)</option>
+            <option value="tiff_lzw">TIFF LZW (compatibilidade máxima com softwares antigos)</option>
+            <option value="png">PNG (o mais leve; aceito pela maioria das gráficas DTF)</option>
+          </select>
+        </div>
         <div>
           <label for="espaco">Espaço entre peças</label>
           <div class="entrada"><input id="espaco" type="number" min="0" step="0.5" value="1"><span>cm</span></div>
@@ -407,7 +415,7 @@ function naFolha(p) {
 }
 
 function opcoesFolha() {
-  return { dpi: dpiAtual(), espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
+  return { dpi: dpiAtual(), formato: $('#formato').value, espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
            encaixe_contorno: $('#contorno').checked, girar_no_encaixe: $('#giro-encaixe').checked,
            pecas: pecas.map(p => ({ id: p.id, nome: p.nome, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
                                     modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo, pos: p.pos || null })) };
@@ -589,9 +597,9 @@ function mostrarResultado(rel, pasta, nome) {
   const el = $('#resultado'); el.hidden = false;
   const m = rel.montagem;
   el.innerHTML = `<h2>Último resultado</h2>
-    <div><b>montagem.tif</b> · ${fmt(m.largura_cm)} × ${fmt(m.altura_cm)} cm · ${m.pixels} px · ${m.dpi} DPI · ${m.aproveitamento}% com arte</div>
+    <div><b>montagem.${rel.extensao}</b> · ${fmt(m.largura_cm)} × ${fmt(m.altura_cm)} cm · ${m.pixels} px · ${m.dpi} DPI · ${m.aproveitamento}% com arte</div>
     <table><tr><th>Peça</th><th>TIFF individual</th><th>Na montagem</th><th>DPI reais</th></tr>
-    ${rel.pecas.map(p => `<tr><td>${p.nome}.tif</td><td>${fmt(p.largura_cm)} × ${fmt(p.altura_cm)} cm</td><td>${fmt(p.na_montagem_cm[0])} × ${fmt(p.na_montagem_cm[1])} cm${p.giro_no_encaixe ? ` (girada ${p.giro_no_encaixe}°)` : ''}</td><td>${p.dpi_efetivo}</td></tr>`).join('')}
+    ${rel.pecas.map(p => `<tr><td>${p.nome}.${rel.extensao}</td><td>${fmt(p.largura_cm)} × ${fmt(p.altura_cm)} cm</td><td>${fmt(p.na_montagem_cm[0])} × ${fmt(p.na_montagem_cm[1])} cm${p.giro_no_encaixe ? ` (girada ${p.giro_no_encaixe}°)` : ''}</td><td>${p.dpi_efetivo}</td></tr>`).join('')}
     </table>
     <div class="pasta">Baixado: ${nome}<br>Cópia salva em: ${pasta}</div>`;
 }
