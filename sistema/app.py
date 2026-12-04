@@ -122,11 +122,7 @@ def previa():
     try:
         _, espaco, folha, contorno, giro, pecas = opcoes(d)
         itens = [{"arte_peq": arte_reduzida(p["id"], bool(p.get("remover_fundo", True))), "cfg": p} for p in pecas]
-        img, info = proc.gerar_previa(itens, espaco, folha, contorno, giro)
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        info["imagem"] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
-        return jsonify(info)
+        return jsonify(proc.gerar_previa(itens, espaco, folha, contorno, giro))
     except LookupError as e:
         return erro(str(e), 404)
     except ValueError as e:

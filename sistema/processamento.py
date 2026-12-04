@@ -212,16 +212,28 @@ def _or_em(grade: np.ndarray, bloco: np.ndarray, y: int, x: int) -> None:
         grade[y0:y1, x0:x1] |= bloco[y0 - y:y1 - y, x0 - x:x1 - x]
 
 
-def _empacotar_largura(variantes, ordem, W: int, s: int, est: np.ndarray):
-    altura_max = sum(max(v[0][0].shape) for v in variantes) + (s + 1) * len(variantes) + 1
-    ocupado = np.zeros((altura_max, W), dtype=bool)  # já inclui a margem de espaço
+def _empacotar_largura(variantes, ordem, W: int, s: int, est: np.ndarray, giros, fixos: dict):
     r = s + 1
+    extra = max((y + variantes[i][k][0].shape[0] for i, (k, y, x) in fixos.items()), default=0)
+    altura_max = sum(max(v[0][0].shape) for v in variantes) + (s + 1) * len(variantes) + 1 + extra
+    ocupado = np.zeros((altura_max, W), dtype=bool)  # já inclui a margem de espaço
+
+    def marcar(m, y, x):
+        if s > 0:
+            _or_em(ocupado, ndimage.binary_dilation(np.pad(m, r), structure=est), y - r, x - r)
+        else:
+            _or_em(ocupado, m, y, x)
+
     colocadas = [None] * len(variantes)
+    for i, (k, y, x) in fixos.items():  # posições definidas pelo usuário
+        marcar(variantes[i][k][0], y, x)
+        colocadas[i] = (k, y, x)
     for i in ordem:
+        if i in fixos:
+            continue
         melhor = None
-        for k, (m, oy, ox) in enumerate(variantes[i]):
-            if m is None:
-                continue
+        for k in giros:
+            m = variantes[i][k][0]
             h, w = m.shape
             if w > W:
                 continue
@@ -237,53 +249,79 @@ def _empacotar_largura(variantes, ordem, W: int, s: int, est: np.ndarray):
         if melhor is None:
             return None
         _, k, y, x = melhor
-        m = variantes[i][k][0]
-        if s > 0:
-            dil = ndimage.binary_dilation(np.pad(m, r), structure=est)
-            _or_em(ocupado, dil, y - r, x - r)
-        else:
-            _or_em(ocupado, m, y, x)
+        marcar(variantes[i][k][0], y, x)
         colocadas[i] = (k, y, x)
     larg = max(x + variantes[i][k][0].shape[1] for i, (k, y, x) in enumerate(colocadas))
     alt = max(y + variantes[i][k][0].shape[0] for i, (k, y, x) in enumerate(colocadas))
     return colocadas, larg, alt
 
 
-def empacotar(mascaras: list, espaco_cm: float, largura_folha_cm: float | None, permitir_giro: bool) -> dict:
-    """Escolhe giro e posição (em células) de cada peça. Retorna o layout."""
+def _sobreposicoes(variantes, colocadas, s: int, est: np.ndarray) -> list:
+    """Pares de peças que se tocam/sobrepõem respeitando o espaço mínimo."""
+    r = s + 1
+    pares = []
+    for i, (ki, yi, xi) in enumerate(colocadas):
+        mi = variantes[i][ki][0]
+        di = ndimage.binary_dilation(np.pad(mi, r), structure=est) if s > 0 else np.pad(mi, r)
+        y0i, x0i = yi - r, xi - r
+        for j in range(i + 1, len(colocadas)):
+            kj, yj, xj = colocadas[j]
+            mj = variantes[j][kj][0]
+            ya, yb = max(y0i, yj), min(y0i + di.shape[0], yj + mj.shape[0])
+            xa, xb = max(x0i, xj), min(x0i + di.shape[1], xj + mj.shape[1])
+            if ya < yb and xa < xb and (di[ya - y0i:yb - y0i, xa - x0i:xb - x0i] & mj[ya - yj:yb - yj, xa - xj:xb - xj]).any():
+                pares.append([i, j])
+    return pares
+
+
+def empacotar(mascaras: list, espaco_cm: float, largura_folha_cm: float | None, permitir_giro: bool,
+              fixos: dict | None = None) -> dict:
+    """Escolhe giro e posição (em células) de cada peça. `fixos` = {índice: (giro, y, x)} definidos à mão."""
+    fixos = fixos or {}
     s = int(np.ceil((espaco_cm or 0) / CELULA_CM - 1e-9))
     est = _estrutura_espaco(s)
     giros = (0, 1, 2, 3) if permitir_giro else (0,)
-    variantes = []
-    for m in mascaras:
-        vs = []
-        for k in range(4):
-            vs.append(_aparar_mascara(np.rot90(m, k)) if k in giros else (None, 0, 0))
-        variantes.append(vs)
-    ordem = sorted(range(len(mascaras)), key=lambda i: -int(mascaras[i].sum()))
+    variantes = [[_aparar_mascara(np.rot90(m, k)) for k in range(4)] for m in mascaras]
+    # várias ordens de encaixe; fica a que gastar menos área
+    idx = range(len(mascaras))
+    ordens = {tuple(sorted(idx, key=chave)) for chave in (
+        lambda i: -int(mascaras[i].sum()),                       # maior área primeiro
+        lambda i: -max(variantes[i][0][0].shape),                # maior dimensão primeiro
+        lambda i: -variantes[i][0][0].shape[0],                  # mais alta primeiro
+        lambda i: -variantes[i][0][0].shape[1],                  # mais larga primeiro
+        lambda i: -(variantes[i][0][0].shape[0] * variantes[i][0][0].shape[1]),  # maior retângulo
+    )}
+    livres = [i for i in range(len(mascaras)) if i not in fixos]
 
-    def menor_largura(vs):
-        return min(v[0].shape[1] for v in vs if v[0] is not None)
+    def menor_largura(i):
+        return min(variantes[i][k][0].shape[1] for k in giros)
 
+    ext_fixos = max((x + variantes[i][k][0].shape[1] for i, (k, y, x) in fixos.items()), default=0)
     if largura_folha_cm:
         W = int(np.floor(largura_folha_cm / CELULA_CM + 1e-9))
-        for i, vs in enumerate(variantes):
-            if menor_largura(vs) > W:
+        for i in livres:
+            if menor_largura(i) > W:
                 raise ValueError(f"PECA:{i}")
-        res = _empacotar_largura(variantes, ordem, W, s, est)
-        candidatos = [res]
+        candidatos = [_empacotar_largura(variantes, o, W, s, est, giros, fixos) for o in ordens]
     else:
-        wmin = max(menor_largura(vs) for vs in variantes)
-        wsoma = sum(vs[0][0].shape[1] for vs in variantes) + s * (len(variantes) - 1)
-        larguras = sorted({int(round(v)) for v in np.linspace(wmin, max(wmin, wsoma), 16)})
-        candidatos = [_empacotar_largura(variantes, ordem, W, s, est) for W in larguras]
+        wmin = max([menor_largura(i) for i in livres] + [ext_fixos, 1])
+        wsoma = max(wmin, ext_fixos + sum(variantes[i][0][0].shape[1] + s for i in livres))
+        larguras = sorted({int(round(v)) for v in np.linspace(wmin, wsoma, 14)}) if livres else [wmin]
+        if not livres:
+            ordens = {tuple(idx)}
+        candidatos = [_empacotar_largura(variantes, o, W, s, est, giros, fixos) for W in larguras for o in ordens]
     candidatos = [c for c in candidatos if c]
+    if not candidatos:
+        raise ValueError("não foi possível encaixar as peças nessa largura de folha")
     colocadas, larg, alt = min(candidatos, key=lambda c: (c[1] * c[2], max(c[1], c[2])))
     itens = []
     for i, (k, y, x) in enumerate(colocadas):
-        _, oy, ox = variantes[i][k]
-        itens.append({"giro": k, "y": y, "x": x, "oy": oy, "ox": ox})
-    return {"itens": itens, "largura_cel": larg, "altura_cel": alt}
+        m, oy, ox = variantes[i][k]
+        itens.append({"giro": k, "y": y, "x": x, "oy": oy, "ox": ox, "h": m.shape[0], "w": m.shape[1]})
+    W_folha = int(np.floor(largura_folha_cm / CELULA_CM + 1e-9)) if largura_folha_cm else None
+    return {"itens": itens, "largura_cel": larg, "altura_cel": alt,
+            "sobreposicoes": _sobreposicoes(variantes, colocadas, s, est),
+            "fora_da_folha": [i for i, it in enumerate(itens) if W_folha and it["x"] + it["w"] > W_folha]}
 
 
 def compor(pecas: list, layout: dict, px_por_celula: float) -> Image.Image:
@@ -300,16 +338,25 @@ def compor(pecas: list, layout: dict, px_por_celula: float) -> Image.Image:
     return aparar(folha)
 
 
+def _fixos(cfgs: list[dict]) -> dict:
+    fixos = {}
+    for i, c in enumerate(cfgs):
+        pos = c.get("pos")
+        if pos:
+            fixos[i] = (int(pos.get("giro", 0)) % 4, max(0, int(pos["y"])), max(0, int(pos["x"])))
+    return fixos
+
+
 def montar_layout(itens: list[dict], espaco_cm: float, largura_folha_cm: float | None,
                   contorno: bool, permitir_giro: bool):
-    """itens: [{arte_peq, cfg}] -> (pecas de prévia, layout)"""
+    """itens: [{arte_peq, cfg}] -> (pecas de prévia, layout). Respeita cfg["pos"] quando definido."""
     previas, mascaras = [], []
     for it in itens:
         peca, m = peca_layout(it["arte_peq"], it["cfg"], contorno)
         previas.append(peca)
         mascaras.append(m)
     try:
-        layout = empacotar(mascaras, espaco_cm, largura_folha_cm, permitir_giro)
+        layout = empacotar(mascaras, espaco_cm, largura_folha_cm, permitir_giro, _fixos([it["cfg"] for it in itens]))
     except ValueError as e:
         if str(e).startswith("PECA:"):
             nome = itens[int(str(e)[5:])]["cfg"].get("nome", "peça")
@@ -318,19 +365,29 @@ def montar_layout(itens: list[dict], espaco_cm: float, largura_folha_cm: float |
     return previas, layout
 
 
+def _png64(img: Image.Image) -> str:
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=False, compress_level=3)
+    import base64
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 def gerar_previa(itens: list[dict], espaco_cm: float, largura_folha_cm: float | None,
-                 contorno: bool, permitir_giro: bool, max_lado: int = 1400) -> tuple[Image.Image, dict]:
+                 contorno: bool, permitir_giro: bool) -> dict:
+    """Layout para o editor da página: posição (em células) e imagem de cada peça."""
     previas, layout = montar_layout(itens, espaco_cm, largura_folha_cm, contorno, permitir_giro)
     folha = compor(previas, layout, SUB)
     larg_cm, alt_cm = folha.width / PX_POR_CM_LAYOUT, folha.height / PX_POR_CM_LAYOUT
-    fundo = Image.new("RGBA", folha.size, (255, 255, 255, 255))
-    fundo.alpha_composite(folha)
-    fundo.thumbnail((max_lado, max_lado), Image.LANCZOS)
     usado = sum(float(np.count_nonzero(np.asarray(p.getchannel("A")) > 0)) for p in previas) / PX_POR_CM_LAYOUT ** 2
-    info = {"largura_cm": round(larg_cm, 1), "altura_cm": round(alt_cm, 1),
+    pecas = []
+    for peca, it in zip(previas, layout["itens"]):
+        c = peca.transpose(GIROS[it["giro"]]) if it["giro"] else peca
+        sprite = c.crop((it["ox"] * SUB, it["oy"] * SUB, (it["ox"] + it["w"]) * SUB, (it["oy"] + it["h"]) * SUB))
+        pecas.append({"x": it["x"], "y": it["y"], "w": it["w"], "h": it["h"], "giro": it["giro"], "imagem": _png64(sprite)})
+    return {"largura_cm": round(larg_cm, 1), "altura_cm": round(alt_cm, 1),
             "aproveitamento": round(100 * usado / max(larg_cm * alt_cm, 1e-9)),
-            "giros": [it["giro"] * 90 for it in layout["itens"]]}
-    return fundo.convert("RGB"), info
+            "celula_cm": CELULA_CM, "pecas": pecas,
+            "sobreposicoes": layout["sobreposicoes"], "fora_da_folha": layout["fora_da_folha"]}
 
 
 def salvar_tiff(img: Image.Image, destino, dpi: int) -> None:

@@ -81,7 +81,22 @@
   .grade .full { grid-column: 1 / -1; }
   .dica { font-size: 12px; color: var(--muted); margin-top: 4px; }
   #previa-box { border-radius: 10px; background: #efe8de; min-height: 120px; display: grid; place-items: center; padding: 8px; transition: opacity .2s; }
-  #previa-box img { max-width: 100%; max-height: 520px; display: block; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+  #previa-box { place-items: start; overflow: auto; }
+  .folha { position: relative; background-color: #fff; box-shadow: 0 0 0 1px var(--line);
+           background-image: linear-gradient(to right, #f0ebe4 1px, transparent 1px), linear-gradient(to bottom, #f0ebe4 1px, transparent 1px); }
+  .area-usada { position: absolute; border: 1px dashed var(--accent); pointer-events: none; }
+  .peca-folha { position: absolute; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .peca-folha:hover { filter: drop-shadow(0 0 3px rgba(35,57,107,.5)); }
+  .peca-folha.sel { outline: 2px solid var(--navy); outline-offset: 1px; }
+  .peca-folha.arrastando { cursor: grabbing; opacity: .85; z-index: 5; filter: drop-shadow(0 4px 8px rgba(0,0,0,.25)); }
+  .peca-folha.conflito { outline: 2px solid var(--bad); background: rgba(179,38,30,.10); }
+  .editor-barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .btn-sec { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn-sec:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .btn-sec:disabled { opacity: .45; cursor: not-allowed; }
+  .aviso-layout { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; }
+  .aviso-layout.erro { background: var(--bad-soft); color: var(--bad); }
+  .aviso-layout.info { background: #e7edf8; color: var(--navy); }
   #previa-box.calculando { opacity: .5; }
   .previa-vazia { color: var(--muted); font-size: 13px; padding: 30px 10px; text-align: center; }
   .previa-vazia.erro { color: var(--bad); }
@@ -158,7 +173,14 @@
 
     <div class="card">
       <h2>Prévia da montagem</h2>
+      <div class="editor-barra">
+        <span class="selo ok" id="modo-layout">Encaixe automático (otimizado)</span>
+        <button class="btn-sec" id="girar-sel" disabled title="Clique numa peça da folha para selecionar">↻ Girar peça 90°</button>
+        <button class="btn-sec" id="auto-layout" hidden>Reorganizar automaticamente</button>
+      </div>
       <div id="previa-box"><div class="previa-vazia">A prévia aparece aqui</div></div>
+      <div class="aviso-layout" id="aviso-layout" hidden></div>
+      <div class="dica">Clique e arraste as peças para posicioná-las você mesmo. Ao mudar medidas, a folha é reotimizada automaticamente.</div>
       <div class="total"><span>Tamanho final</span><b id="tamanho-total">—</b></div>
       <div class="dica" id="aproveitamento"></div>
     </div>
@@ -280,21 +302,22 @@ function criarCartao(p) {
   const q = s => el.querySelector(s);
   q('.nome').value = p.nome;
   q('.nome').oninput = e => { p.nome = e.target.value; };
-  q('.larg').oninput = e => { p.largura_cm = +e.target.value;
+  q('.larg').oninput = e => { reotimizar(); p.largura_cm = +e.target.value;
     if (p.travar && p.largura_px) { p.altura_cm = arred(p.largura_cm * p.altura_px / p.largura_px); q('.alt').value = p.altura_cm; }
     atualizarCartao(p); atualizar(); };
-  q('.alt').oninput = e => { p.altura_cm = +e.target.value;
+  q('.alt').oninput = e => { reotimizar(); p.altura_cm = +e.target.value;
     if (p.travar && p.altura_px) { p.largura_cm = arred(p.altura_cm * p.largura_px / p.altura_px); q('.larg').value = p.largura_cm; }
     atualizarCartao(p); atualizar(); };
-  q('.trava').onchange = e => { p.travar = e.target.checked;
+  q('.trava').onchange = e => { reotimizar(); p.travar = e.target.checked;
     if (p.travar && p.largura_px) { p.altura_cm = arred(p.largura_cm * p.altura_px / p.largura_px); }
     atualizarCartao(p, true); atualizar(); };
-  q('.modo').onchange = e => { p.modo = e.target.value; atualizarCartao(p); atualizar(); };
+  q('.modo').onchange = e => { reotimizar(); p.modo = e.target.value; atualizarCartao(p); atualizar(); };
   const normalizar = g => ((g % 360) + 540) % 360 - 180;
   const mudarGiro = (g, reescrever) => {
     const novo = normalizar(g);
     if (reescrever) q('.graus').value = novo;
     if (novo === p.girar) return;
+    reotimizar();
     p.girar = novo;
     clearTimeout(p._t); p._t = setTimeout(() => reanalisar(p), 400);
   };
@@ -303,7 +326,7 @@ function criarCartao(p) {
   q('.graus').onblur = e => { q('.graus').value = p.girar; };
   q('.g-esq').onclick = () => mudarGiro(p.girar + 90, true);
   q('.g-dir').onclick = () => mudarGiro(p.girar - 90, true);
-  q('.fundo').onchange = e => { p.remover_fundo = e.target.checked; reanalisar(p); };
+  q('.fundo').onchange = e => { reotimizar(); p.remover_fundo = e.target.checked; reanalisar(p); };
   q('.remover').onclick = () => removerPeca(p);
   q('.sobe').onclick = () => mover(p, -1);
   q('.desce').onclick = () => mover(p, 1);
@@ -330,7 +353,7 @@ function atualizarCartao(p, campos = false) {
   if (p.largura_px) {
     q('.info').innerHTML = `Arte: ${p.largura_px}×${p.altura_px} px · nativo a ${dpi} DPI = ${fmt(p.largura_px / dpi * CM)}×${fmt(p.altura_px / dpi * CM)} cm
       <button class="link usar">usar</button>`;
-    q('.usar').onclick = () => { p.largura_cm = arred(p.largura_px / dpi * CM); p.altura_cm = arred(p.altura_px / dpi * CM); atualizarCartao(p, true); atualizar(); };
+    q('.usar').onclick = () => { reotimizar(); p.largura_cm = arred(p.largura_px / dpi * CM); p.altura_cm = arred(p.altura_px / dpi * CM); atualizarCartao(p, true); atualizar(); };
   }
   // aviso quando a área pedida não tem a proporção da arte (no modo "ajustar")
   const alerta = q('.alerta'); alerta.hidden = true;
@@ -344,7 +367,7 @@ function atualizarCartao(p, campos = false) {
       alerta.innerHTML = `⚠ A arte${p.girar ? ' (girada)' : ''} não tem a proporção de ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} cm.
         Sem distorcer, ela ocupa <b>${fmt(w)}×${fmt(h)} cm</b> (é o que vai para a montagem).<br>
         <button class="opA">Usar ${fmt(opA[0])}×${fmt(opA[1])} cm</button><button class="opB">Usar ${fmt(opB[0])}×${fmt(opB[1])} cm</button><button class="opE">Esticar para ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} (distorce)</button><button class="opC">Preencher ${fmt(p.largura_cm)}×${fmt(p.altura_cm)} (corta)</button>`;
-      const aplicar = (lw, lh, modo) => { if (lw) { p.largura_cm = lw; p.altura_cm = lh; } if (modo) p.modo = modo; atualizarCartao(p, true); atualizar(); };
+      const aplicar = (lw, lh, modo) => { reotimizar(); if (lw) { p.largura_cm = lw; p.altura_cm = lh; } if (modo) p.modo = modo; atualizarCartao(p, true); atualizar(); };
       alerta.querySelector('.opA').onclick = () => aplicar(...opA);
       alerta.querySelector('.opB').onclick = () => aplicar(...opB);
       alerta.querySelector('.opE').onclick = () => aplicar(0, 0, 'esticar');
@@ -387,26 +410,53 @@ function opcoesFolha() {
   return { dpi: dpiAtual(), espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
            encaixe_contorno: $('#contorno').checked, girar_no_encaixe: $('#giro-encaixe').checked,
            pecas: pecas.map(p => ({ id: p.id, nome: p.nome, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
-                                    modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo })) };
+                                    modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo, pos: p.pos || null })) };
 }
 
-let previaInfo = null, previaVersao = 0, previaTimer = null;
-function pedirPrevia() {
+// ---------- editor da folha (arrastar para posicionar) ----------
+const modoManual = () => pecas.some(p => p.pos);
+let previaInfo = null, previaVersao = 0, previaTimer = null, selecionada = null, arrastando = false, renderPendente = false;
+
+// medidas/opções mudaram: volta ao encaixe automático otimizado
+function reotimizar() {
+  if (!modoManual()) return;
+  pecas.forEach(p => p.pos = null);
+  avisoLayout('Medidas alteradas: a folha foi reorganizada automaticamente (otimizada). Arraste de novo se quiser ajustar.', 'info');
+}
+
+// fixa todas as peças nas posições atuais (a partir daí o usuário manda)
+function congelar() {
+  if (!previaInfo) return;
+  previaInfo.ids.forEach((tmp, i) => {
+    const p = pecas.find(x => x.tmp === tmp), q = previaInfo.pecas[i];
+    if (p && !p.pos && q) p.pos = { x: q.x, y: q.y, giro: q.giro };
+  });
+}
+
+function avisoLayout(msg, tipo) {
+  const el = $('#aviso-layout');
+  el.hidden = !msg; el.className = 'aviso-layout ' + (tipo || ''); el.textContent = msg || '';
+}
+
+function pedirPrevia(imediato = false) {
   clearTimeout(previaTimer);
   previaTimer = setTimeout(async () => {
     const box = $('#previa-box');
     const prontas = pecas.length && pecas.every(p => p.id && !p.carregando && p.largura_cm > 0 && p.altura_cm > 0);
-    if (!pecas.length) { previaInfo = null; box.innerHTML = '<div class="previa-vazia">A prévia aparece aqui</div>'; resumo(); return; }
+    if (!pecas.length) { previaInfo = null; box.innerHTML = '<div class="previa-vazia">A prévia aparece aqui</div>'; resumo(); barraEditor(); return; }
     if (!prontas) return;
     const minha = ++previaVersao;
+    const corpo = opcoesFolha(), ids = pecas.map(p => p.tmp);
     box.classList.add('calculando');
     try {
-      const r = await fetch('/api/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opcoesFolha()) });
+      const r = await fetch('/api/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
       const d = await r.json();
       if (minha !== previaVersao) return;
       if (!r.ok) throw new Error(d.erro);
+      d.ids = ids;
       previaInfo = d;
-      box.innerHTML = `<img src="${d.imagem}" alt="Prévia da montagem">`;
+      if (modoManual()) congelar();  // peças novas entram no espaço livre e também ficam fixas
+      if (arrastando) renderPendente = true; else desenharEditor();
     } catch (err) {
       if (minha !== previaVersao) return;
       previaInfo = null;
@@ -414,8 +464,79 @@ function pedirPrevia() {
     }
     box.classList.remove('calculando');
     resumo();
-  }, 450);
+  }, imediato ? 0 : 450);
 }
+
+function desenharEditor() {
+  const d = previaInfo, box = $('#previa-box');
+  if (!d) return;
+  const cel = d.celula_cm;
+  const folhaCel = +$('#folha').value ? Math.floor(+$('#folha').value / cel) : null;
+  const usadoW = Math.max(...d.pecas.map(q => q.x + q.w)), usadoH = Math.max(...d.pecas.map(q => q.y + q.h));
+  const minX = Math.min(...d.pecas.map(q => q.x)), minY = Math.min(...d.pecas.map(q => q.y));
+  const Wc = folhaCel || Math.ceil(usadoW * 1.3 + 10), Hc = Math.ceil(usadoH * 1.25 + 10); // folga para arrastar
+  const esc = Math.min((box.clientWidth - 16) / Wc, 560 / Hc);  // px por célula
+  const grade = (10 / cel) * esc;                                 // linha a cada 10 cm
+  const conflito = new Set([...d.sobreposicoes.flat(), ...d.fora_da_folha]);
+  box.innerHTML = `<div class="folha" style="width:${Wc * esc}px;height:${Hc * esc}px;background-size:${grade}px ${grade}px">
+      <div class="area-usada" style="left:${minX * esc}px;top:${minY * esc}px;width:${(usadoW - minX) * esc}px;height:${(usadoH - minY) * esc}px"></div></div>`;
+  const folha = box.querySelector('.folha');
+  d.pecas.forEach((q, i) => {
+    const p = pecas.find(x => x.tmp === d.ids[i]); if (!p) return;
+    const img = new Image();
+    img.src = q.imagem; img.draggable = false; img.title = p.nome + ' (arraste para mover)';
+    img.className = 'peca-folha' + (conflito.has(i) ? ' conflito' : '') + (selecionada === p.tmp ? ' sel' : '');
+    Object.assign(img.style, { left: q.x * esc + 'px', top: q.y * esc + 'px', width: q.w * esc + 'px', height: q.h * esc + 'px' });
+    img.onpointerdown = e => {
+      e.preventDefault(); img.setPointerCapture(e.pointerId);
+      selecionada = p.tmp; folha.querySelectorAll('.peca-folha').forEach(el => el.classList.toggle('sel', el === img)); barraEditor();
+      const sx = e.clientX, sy = e.clientY, l0 = q.x * esc, t0 = q.y * esc; let movido = false;
+      arrastando = true; img.classList.add('arrastando');
+      img.onpointermove = ev => {
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) movido = true;
+        let L = Math.max(0, l0 + dx), T = Math.max(0, t0 + dy);
+        if (folhaCel) L = Math.min(L, (folhaCel - q.w) * esc);
+        img.style.left = L + 'px'; img.style.top = T + 'px';
+      };
+      img.onpointerup = img.onpointercancel = () => {
+        img.onpointermove = img.onpointerup = img.onpointercancel = null;
+        arrastando = false; img.classList.remove('arrastando');
+        if (movido) {
+          congelar();
+          p.pos = { x: Math.max(0, Math.round(parseFloat(img.style.left) / esc)), y: Math.max(0, Math.round(parseFloat(img.style.top) / esc)), giro: q.giro };
+          avisoLayout('');
+          pedirPrevia(true);
+        } else if (renderPendente) { renderPendente = false; desenharEditor(); }
+      };
+    };
+    folha.appendChild(img);
+  });
+  // mensagens de conflito
+  const nome = i => (pecas.find(x => x.tmp === d.ids[i]) || {}).nome || 'peça';
+  const msgs = d.sobreposicoes.map(([i, j]) => `"${nome(i)}" e "${nome(j)}" estão sobrepostas ou mais próximas que o espaço mínimo`)
+    .concat(d.fora_da_folha.map(i => `"${nome(i)}" passa da largura da folha`));
+  if (msgs.length) avisoLayout('⚠ ' + msgs.join(' · '), 'erro');
+  else if ($('#aviso-layout').classList.contains('erro')) avisoLayout('');
+  barraEditor();
+}
+
+function barraEditor() {
+  const manual = modoManual();
+  $('#modo-layout').textContent = manual ? 'Posições manuais' : 'Encaixe automático (otimizado)';
+  $('#modo-layout').className = 'selo ' + (manual ? 'warn' : 'ok');
+  $('#auto-layout').hidden = !manual;
+  $('#girar-sel').disabled = !selecionada || !pecas.some(p => p.tmp === selecionada);
+}
+
+$('#auto-layout').onclick = () => { pecas.forEach(p => p.pos = null); avisoLayout(''); pedirPrevia(true); };
+$('#girar-sel').onclick = () => {
+  const p = pecas.find(x => x.tmp === selecionada); if (!p || !previaInfo) return;
+  congelar();
+  p.pos.giro = (p.pos.giro + 3) % 4;  // 90° no sentido horário
+  pedirPrevia(true);
+};
+window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(desenharEditor, 150); });
 
 function resumo() {
   const i = previaInfo;
@@ -437,7 +558,9 @@ function atualizar() {
   pedirPrevia();
 }
 
-['#dpi', '#espaco', '#folha', '#contorno', '#giro-encaixe'].forEach(s => $(s).addEventListener('input', () => { pecas.forEach(p => atualizarCartao(p)); atualizar(); }));
+['#dpi', '#espaco', '#folha', '#contorno', '#giro-encaixe'].forEach(s => $(s).addEventListener('input', () => {
+  if (s !== '#dpi') reotimizar();
+  pecas.forEach(p => atualizarCartao(p)); atualizar(); }));
 
 // ---------- processar ----------
 $('#processar').onclick = async () => {

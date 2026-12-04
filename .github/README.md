@@ -39,6 +39,8 @@ O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http:
 - Encaixe automático: peças pequenas entram nos vãos das grandes, com giro opcional de 90°/180° na folha;
   sem largura definida, o sistema escolhe a largura de folha mais econômica
 - Prévia da montagem ao vivo (mesmo algoritmo da saída final) com % de aproveitamento da folha
+- Editor da folha: clique e arraste as peças para posicioná-las à mão, gire 90° a peça selecionada;
+  sobreposições ficam marcadas em vermelho; ao mudar medidas a folha é reotimizada automaticamente
 - 150 / 300 / 600 DPI; espaço entre peças garantido; largura máxima da folha (ex.: rolo DTF)
 
 ## Qualidade
