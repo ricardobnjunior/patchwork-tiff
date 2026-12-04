@@ -13,8 +13,8 @@ import re
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageCms, ImageDraw, ImageOps
-from scipy import ndimage
+from PIL import Image, ImageCms, ImageOps
+from scipy import ndimage, signal
 
 Image.MAX_IMAGE_PIXELS = None  # permite montagens grandes (ex.: 600 dpi)
 
@@ -141,18 +141,196 @@ def aparar(peca: Image.Image) -> Image.Image:
     return peca.crop(bbox) if bbox else peca
 
 
-def posicionar(tamanhos: list[tuple[int, int]], espaco: int, largura_max: int | None):
-    """Coloca as peças em linhas, da esquerda para a direita, quebrando quando passa da largura.
-    O espaço fica só ENTRE as peças; a folha não tem margem externa."""
-    posicoes, x, y, altura_linha, largura_total = [], 0, 0, 0, 0
-    for w, h in tamanhos:
-        if largura_max and x > 0 and x + w > largura_max:
-            x, y, altura_linha = 0, y + altura_linha + espaco, 0
-        posicoes.append((x, y))
-        largura_total = max(largura_total, x + w)
-        x += w + espaco
-        altura_linha = max(altura_linha, h)
-    return posicoes, largura_total, y + altura_linha
+# ---------------------------------------------------------------------------
+# Encaixe automático (nesting) das peças na folha
+#
+# Cada peça vira uma máscara numa grade de CELULA_CM. As peças são colocadas da
+# maior para a menor, sempre na posição livre mais "alta e à esquerda" possível
+# (bottom-left fill), testando giros de 0/90/180/270° se permitido. A checagem de
+# sobreposição em todas as posições é feita de uma vez via convolução (FFT).
+# A máscara é conservadora (qualquer pixel visível ocupa a célula inteira) e o
+# espaço entre peças é garantido pela dilatação das peças já colocadas.
+# ---------------------------------------------------------------------------
+CELULA_CM = 0.5
+PX_POR_CM_LAYOUT = 10                       # resolução das miniaturas usadas no encaixe
+SUB = int(round(CELULA_CM * PX_POR_CM_LAYOUT))  # px de miniatura por célula
+DPI_LAYOUT = PX_POR_CM_LAYOUT * CM_POR_POLEGADA
+GIROS = {1: Image.ROTATE_90, 2: Image.ROTATE_180, 3: Image.ROTATE_270}  # anti-horário, igual ao np.rot90
+
+
+def reduzir(arte: Image.Image, max_lado: int = 1200) -> Image.Image:
+    peq = arte.copy()
+    peq.thumbnail((max_lado, max_lado), Image.LANCZOS)
+    return peq
+
+
+def completar(img: Image.Image, w: int, h: int) -> Image.Image:
+    """Aumenta a tela (transparente à direita/embaixo) para w x h."""
+    if img.size == (w, h):
+        return img
+    tela = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    tela.paste(img.crop((0, 0, min(w, img.width), min(h, img.height))), (0, 0))
+    return tela
+
+
+def peca_layout(arte_peq: Image.Image, cfg: dict, contorno: bool):
+    """Gera a peça em baixa resolução (para prévia) e a máscara em células."""
+    peca, _ = gerar_peca(arte_peq, float(cfg.get("girar") or 0), float(cfg["largura_cm"]),
+                         float(cfg["altura_cm"]), cfg.get("modo", "ajustar"), DPI_LAYOUT)
+    wc, hc = -(-peca.width // SUB), -(-peca.height // SUB)
+    peca = completar(peca, wc * SUB, hc * SUB)
+    a = np.asarray(peca.getchannel("A")) > 0
+    mascara = a.reshape(hc, SUB, wc, SUB).any(axis=(1, 3))
+    if not contorno and mascara.any():  # modo retângulo: ocupa o retângulo da arte inteiro
+        ys, xs = np.nonzero(mascara)
+        mascara[ys.min():ys.max() + 1, xs.min():xs.max() + 1] = True
+    return peca, mascara
+
+
+def _aparar_mascara(m: np.ndarray):
+    ys, xs = np.nonzero(m)
+    y0, x0 = ys.min(), xs.min()
+    return m[y0:ys.max() + 1, x0:xs.max() + 1], int(y0), int(x0)
+
+
+def _estrutura_espaco(s: int) -> np.ndarray:
+    """Células bloqueadas em volta de uma célula ocupada para garantir s células de distância real."""
+    r = s + 1
+    d = np.arange(-r, r + 1)
+    dy, dx = np.meshgrid(d, d, indexing="ij")
+    gy, gx = np.maximum(np.abs(dy) - 1, 0), np.maximum(np.abs(dx) - 1, 0)
+    est = (gy ** 2 + gx ** 2) < s ** 2
+    est[r, r] = True
+    return est
+
+
+def _or_em(grade: np.ndarray, bloco: np.ndarray, y: int, x: int) -> None:
+    H, W = grade.shape
+    h, w = bloco.shape
+    y0, x0, y1, x1 = max(0, y), max(0, x), min(H, y + h), min(W, x + w)
+    if y1 > y0 and x1 > x0:
+        grade[y0:y1, x0:x1] |= bloco[y0 - y:y1 - y, x0 - x:x1 - x]
+
+
+def _empacotar_largura(variantes, ordem, W: int, s: int, est: np.ndarray):
+    altura_max = sum(max(v[0][0].shape) for v in variantes) + (s + 1) * len(variantes) + 1
+    ocupado = np.zeros((altura_max, W), dtype=bool)  # já inclui a margem de espaço
+    r = s + 1
+    colocadas = [None] * len(variantes)
+    for i in ordem:
+        melhor = None
+        for k, (m, oy, ox) in enumerate(variantes[i]):
+            if m is None:
+                continue
+            h, w = m.shape
+            if w > W:
+                continue
+            sobrepos = signal.fftconvolve(ocupado.astype(np.float32), m[::-1, ::-1].astype(np.float32), mode="valid")
+            livres = np.argwhere(sobrepos < 0.5)
+            if not len(livres):
+                continue
+            nota = (livres[:, 0] + h) * (W + 1) + livres[:, 1]  # menor "fundo", depois mais à esquerda
+            j = int(np.argmin(nota))
+            cand = (int(nota[j]), k, int(livres[j, 0]), int(livres[j, 1]))
+            if melhor is None or cand < melhor:
+                melhor = cand
+        if melhor is None:
+            return None
+        _, k, y, x = melhor
+        m = variantes[i][k][0]
+        if s > 0:
+            dil = ndimage.binary_dilation(np.pad(m, r), structure=est)
+            _or_em(ocupado, dil, y - r, x - r)
+        else:
+            _or_em(ocupado, m, y, x)
+        colocadas[i] = (k, y, x)
+    larg = max(x + variantes[i][k][0].shape[1] for i, (k, y, x) in enumerate(colocadas))
+    alt = max(y + variantes[i][k][0].shape[0] for i, (k, y, x) in enumerate(colocadas))
+    return colocadas, larg, alt
+
+
+def empacotar(mascaras: list, espaco_cm: float, largura_folha_cm: float | None, permitir_giro: bool) -> dict:
+    """Escolhe giro e posição (em células) de cada peça. Retorna o layout."""
+    s = int(np.ceil((espaco_cm or 0) / CELULA_CM - 1e-9))
+    est = _estrutura_espaco(s)
+    giros = (0, 1, 2, 3) if permitir_giro else (0,)
+    variantes = []
+    for m in mascaras:
+        vs = []
+        for k in range(4):
+            vs.append(_aparar_mascara(np.rot90(m, k)) if k in giros else (None, 0, 0))
+        variantes.append(vs)
+    ordem = sorted(range(len(mascaras)), key=lambda i: -int(mascaras[i].sum()))
+
+    def menor_largura(vs):
+        return min(v[0].shape[1] for v in vs if v[0] is not None)
+
+    if largura_folha_cm:
+        W = int(np.floor(largura_folha_cm / CELULA_CM + 1e-9))
+        for i, vs in enumerate(variantes):
+            if menor_largura(vs) > W:
+                raise ValueError(f"PECA:{i}")
+        res = _empacotar_largura(variantes, ordem, W, s, est)
+        candidatos = [res]
+    else:
+        wmin = max(menor_largura(vs) for vs in variantes)
+        wsoma = sum(vs[0][0].shape[1] for vs in variantes) + s * (len(variantes) - 1)
+        larguras = sorted({int(round(v)) for v in np.linspace(wmin, max(wmin, wsoma), 16)})
+        candidatos = [_empacotar_largura(variantes, ordem, W, s, est) for W in larguras]
+    candidatos = [c for c in candidatos if c]
+    colocadas, larg, alt = min(candidatos, key=lambda c: (c[1] * c[2], max(c[1], c[2])))
+    itens = []
+    for i, (k, y, x) in enumerate(colocadas):
+        _, oy, ox = variantes[i][k]
+        itens.append({"giro": k, "y": y, "x": x, "oy": oy, "ox": ox})
+    return {"itens": itens, "largura_cel": larg, "altura_cel": alt}
+
+
+def compor(pecas: list, layout: dict, px_por_celula: float) -> Image.Image:
+    """Monta a folha a partir das peças (telas completas) e do layout em células."""
+    W = int(np.ceil(layout["largura_cel"] * px_por_celula)) + 2
+    H = int(np.ceil(layout["altura_cel"] * px_por_celula)) + 2
+    folha = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for peca, it in zip(pecas, layout["itens"]):
+        c = peca.transpose(GIROS[it["giro"]]) if it["giro"] else peca
+        esq, topo = int(round(it["ox"] * px_por_celula)), int(round(it["oy"] * px_por_celula))
+        dx, dy = int(round(it["x"] * px_por_celula)), int(round(it["y"] * px_por_celula))
+        c = c.crop((esq, topo, min(c.width, esq + W - dx), min(c.height, topo + H - dy)))
+        folha.alpha_composite(c, (dx, dy))
+    return aparar(folha)
+
+
+def montar_layout(itens: list[dict], espaco_cm: float, largura_folha_cm: float | None,
+                  contorno: bool, permitir_giro: bool):
+    """itens: [{arte_peq, cfg}] -> (pecas de prévia, layout)"""
+    previas, mascaras = [], []
+    for it in itens:
+        peca, m = peca_layout(it["arte_peq"], it["cfg"], contorno)
+        previas.append(peca)
+        mascaras.append(m)
+    try:
+        layout = empacotar(mascaras, espaco_cm, largura_folha_cm, permitir_giro)
+    except ValueError as e:
+        if str(e).startswith("PECA:"):
+            nome = itens[int(str(e)[5:])]["cfg"].get("nome", "peça")
+            raise ValueError(f"a peça '{nome}' não cabe na folha de {largura_folha_cm} cm, nem girada") from None
+        raise
+    return previas, layout
+
+
+def gerar_previa(itens: list[dict], espaco_cm: float, largura_folha_cm: float | None,
+                 contorno: bool, permitir_giro: bool, max_lado: int = 1400) -> tuple[Image.Image, dict]:
+    previas, layout = montar_layout(itens, espaco_cm, largura_folha_cm, contorno, permitir_giro)
+    folha = compor(previas, layout, SUB)
+    larg_cm, alt_cm = folha.width / PX_POR_CM_LAYOUT, folha.height / PX_POR_CM_LAYOUT
+    fundo = Image.new("RGBA", folha.size, (255, 255, 255, 255))
+    fundo.alpha_composite(folha)
+    fundo.thumbnail((max_lado, max_lado), Image.LANCZOS)
+    usado = sum(float(np.count_nonzero(np.asarray(p.getchannel("A")) > 0)) for p in previas) / PX_POR_CM_LAYOUT ** 2
+    info = {"largura_cm": round(larg_cm, 1), "altura_cm": round(alt_cm, 1),
+            "aproveitamento": round(100 * usado / max(larg_cm * alt_cm, 1e-9)),
+            "giros": [it["giro"] * 90 for it in layout["itens"]]}
+    return fundo.convert("RGB"), info
 
 
 def salvar_tiff(img: Image.Image, destino, dpi: int) -> None:
@@ -169,44 +347,47 @@ def nome_seguro(nome: str, usados: set) -> str:
 
 
 def processar(pecas: list[dict], dpi: int, espaco_cm: float, largura_folha_cm: float | None,
-              pasta_saida: Path) -> dict:
+              pasta_saida: Path, contorno: bool = True, permitir_giro: bool = True) -> dict:
     """pecas: [{caminho, nome, largura_cm, altura_cm, modo, girar, remover_fundo}]"""
     pasta_saida.mkdir(parents=True, exist_ok=True)
-    espaco = cm_px(espaco_cm, dpi) if espaco_cm else 0
-    largura_max = cm_px(largura_folha_cm, dpi) if largura_folha_cm else None
 
-    usados, geradas, relatorio = set(), [], []
+    usados, geradas, itens, relatorio = set(), [], [], []
     for p in pecas:
         arte = recortar(abrir(p["caminho"]), bool(p.get("remover_fundo", True)))
         peca, escala = gerar_peca(arte, float(p.get("girar") or 0), float(p["largura_cm"]),
                                   float(p["altura_cm"]), p.get("modo", "ajustar"), dpi)
         nome = nome_seguro(p["nome"], usados)
         salvar_tiff(peca, pasta_saida / f"{nome}.tif", dpi)
+        geradas.append(peca)
+        itens.append({"arte_peq": reduzir(arte), "cfg": p})
         na_folha = aparar(peca)
-        if largura_max and na_folha.width > largura_max:
-            raise ValueError(f"a peça '{p['nome']}' ({px_cm(na_folha.width, dpi):.1f} cm de arte) não cabe "
-                             f"na folha de {largura_folha_cm} cm")
-        geradas.append(na_folha)
         relatorio.append({"nome": nome, "largura_cm": round(px_cm(peca.width, dpi), 2),
                           "altura_cm": round(px_cm(peca.height, dpi), 2),
                           "na_montagem_cm": [round(px_cm(na_folha.width, dpi), 2), round(px_cm(na_folha.height, dpi), 2)],
                           "pixels": f"{peca.width}x{peca.height}", "ampliacao": round(escala, 2),
                           "dpi_efetivo": round(dpi / escala) if escala else dpi})
 
-    posicoes, larg, alt = posicionar([g.size for g in geradas], espaco, largura_max)
-    montagem = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
-    for g, pos in zip(geradas, posicoes):
-        montagem.alpha_composite(g, pos)
+    # o encaixe é calculado nas miniaturas (igual à prévia) e aplicado às peças em alta resolução
+    _, layout = montar_layout(itens, espaco_cm, largura_folha_cm, contorno, permitir_giro)
+    px_cel = CELULA_CM / CM_POR_POLEGADA * dpi
+    telas = []
+    for peca, it in zip(geradas, itens):
+        m = peca_layout(it["arte_peq"], it["cfg"], contorno)[1]
+        telas.append(completar(peca, int(round(m.shape[1] * px_cel)), int(round(m.shape[0] * px_cel))))
+    montagem = compor(telas, layout, px_cel)
+    del telas
     salvar_tiff(montagem, pasta_saida / "montagem.tif", dpi)
+    for r, it in zip(relatorio, layout["itens"]):
+        r["giro_no_encaixe"] = it["giro"] * 90
 
-    previa = Image.new("RGBA", montagem.size, (225, 225, 225, 255))
+    previa = Image.new("RGBA", montagem.size, (255, 255, 255, 255))
     previa.alpha_composite(montagem)
-    d = ImageDraw.Draw(previa)
-    for g, (x, y) in zip(geradas, posicoes):
-        d.rectangle([x, y, x + g.width - 1, y + g.height - 1], outline=(230, 40, 40, 255), width=max(2, dpi // 50))
     previa.thumbnail((2400, 2400), Image.LANCZOS)
     previa.convert("RGB").save(pasta_saida / "montagem_previa.png")
 
+    larg, alt = montagem.size
+    area = px_cm(larg, dpi) * px_cm(alt, dpi)
+    usado = sum(float(np.count_nonzero(np.asarray(g.getchannel("A")) > 0)) for g in geradas) * (CM_POR_POLEGADA / dpi) ** 2
     return {"montagem": {"largura_cm": round(px_cm(larg, dpi), 2), "altura_cm": round(px_cm(alt, dpi), 2),
-                         "pixels": f"{larg}x{alt}", "dpi": dpi},
+                         "pixels": f"{larg}x{alt}", "dpi": dpi, "aproveitamento": round(100 * usado / max(area, 1e-9))},
             "pecas": relatorio}

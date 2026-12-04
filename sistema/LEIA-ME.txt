@@ -23,7 +23,7 @@ COMO USAR
   2. Em cada imagem, informe largura e altura em cm (marque "Manter proporção" se quiser que uma acompanhe a outra).
   3. Escolha o encaixe: ajustar (sem distorcer), preencher (corta) ou esticar.
   4. Clique em "Processar e baixar": vem um .zip com
-       montagem.tif        todas as peças juntas, no tamanho real
+       montagem.tif        todas as peças encaixadas para gastar o mínimo de tecido
        <nome>.tif          cada peça individual, no tamanho em cm pedido
        montagem_previa.png prévia leve para conferência
        relatorio.json      medidas e DPI real de cada peça

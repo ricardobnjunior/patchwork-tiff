@@ -4,7 +4,7 @@ Aplicação web local para preparar artes de patchwork/estampa para impressão e
 Você envia várias imagens, informa o tamanho de cada uma em **centímetros**, e o sistema gera:
 
 - um **TIFF por peça**, no tamanho exato em cm (DPI gravado no arquivo);
-- uma **montagem.tif** com todas as peças juntas, sem sobras em volta das artes (economiza tecido);
+- uma **montagem.tif** com todas as peças **encaixadas automaticamente pelo contorno** (nesting), para gastar o mínimo de tecido;
 - uma prévia em PNG e um relatório com o DPI real de cada peça.
 
 ## Como abrir
@@ -36,7 +36,10 @@ O lançador cria o ambiente, instala as bibliotecas e abre o navegador em `http:
 - Upload de várias imagens (arrastar e soltar), com miniatura e campos de largura/altura em cm
 - Opção "Manter proporção" (liga/desliga por imagem), encaixe (ajustar / preencher / esticar), rotação, remoção de fundo branco
 - Selo de qualidade com os DPI reais no tamanho pedido
-- Prévia da montagem ao vivo; 150 / 300 / 600 DPI; espaço entre peças; largura máxima da folha (ex.: rolo DTF)
+- Encaixe automático: peças pequenas entram nos vãos das grandes, com giro opcional de 90°/180° na folha;
+  sem largura definida, o sistema escolhe a largura de folha mais econômica
+- Prévia da montagem ao vivo (mesmo algoritmo da saída final) com % de aproveitamento da folha
+- 150 / 300 / 600 DPI; espaço entre peças garantido; largura máxima da folha (ex.: rolo DTF)
 
 ## Qualidade
 

@@ -80,7 +80,11 @@
   .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .grade .full { grid-column: 1 / -1; }
   .dica { font-size: 12px; color: var(--muted); margin-top: 4px; }
-  canvas { width: 100%; border-radius: 10px; background: #efe8de; display: block; }
+  #previa-box { border-radius: 10px; background: #efe8de; min-height: 120px; display: grid; place-items: center; padding: 8px; transition: opacity .2s; }
+  #previa-box img { max-width: 100%; max-height: 520px; display: block; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+  #previa-box.calculando { opacity: .5; }
+  .previa-vazia { color: var(--muted); font-size: 13px; padding: 30px 10px; text-align: center; }
+  .previa-vazia.erro { color: var(--bad); }
   .total { display: flex; justify-content: space-between; margin-top: 10px; font-size: 14px; }
   .total b { font-size: 16px; }
 
@@ -146,14 +150,17 @@
           <label for="folha">Largura máx. da folha</label>
           <div class="entrada"><input id="folha" type="number" min="0" step="1" placeholder="livre"><span>cm</span></div>
         </div>
-        <div class="full dica">A montagem usa só a área de cada arte (sem sobras) e não tem margem externa; o espaço fica apenas entre as peças.<br>Largura da folha: deixe vazio para tudo numa linha, ou use a largura do rolo (ex.: 58 cm no DTF) para quebrar linhas.</div>
+        <label class="check full"><input type="checkbox" id="contorno" checked> Encaixar pelo contorno da arte <small class="dica">(peças entram nos vãos umas das outras)</small></label>
+        <label class="check full"><input type="checkbox" id="giro-encaixe" checked> Permitir girar peças na folha (90°/180°) para economizar</label>
+        <div class="full dica">As peças são encaixadas automaticamente para gastar o mínimo de tecido; o espaço fica só entre elas.<br>Largura da folha: deixe vazio para o sistema escolher a largura mais econômica, ou use a largura do rolo (ex.: 58 cm no DTF).</div>
       </div>
     </div>
 
     <div class="card">
       <h2>Prévia da montagem</h2>
-      <canvas id="previa" width="760" height="300"></canvas>
+      <div id="previa-box"><div class="previa-vazia">A prévia aparece aqui</div></div>
       <div class="total"><span>Tamanho final</span><b id="tamanho-total">—</b></div>
+      <div class="dica" id="aproveitamento"></div>
     </div>
 
     <div class="card" id="resultado" hidden></div>
@@ -316,7 +323,7 @@ function atualizarCartao(p, campos = false) {
   const el = document.getElementById('p-' + p.tmp); if (!el) return;
   const q = s => el.querySelector(s);
   q('.thumb').innerHTML = p.carregando || !p.miniatura ? '<div class="spin"></div>' : `<img src="${p.miniatura}" alt="">`;
-  if (p.miniatura && imgs[p.tmp]?.src !== p.miniatura) { const im = new Image(); im.onload = desenhar; im.src = p.miniatura; imgs[p.tmp] = im; }
+  if (p.miniatura && imgs[p.tmp]?.src !== p.miniatura) { const im = new Image(); im.src = p.miniatura; imgs[p.tmp] = im; }
   if (campos) { q('.larg').value = p.largura_cm; q('.alt').value = p.altura_cm; q('.graus').value = p.girar; q('.modo').value = p.modo; }
   q('.trava').checked = p.travar;
   const dpi = dpiAtual();
@@ -367,8 +374,8 @@ function mover(p, d) {
   atualizar();
 }
 
-// ---------- prévia da montagem (mesmo algoritmo do servidor, em cm) ----------
-// tamanho que a peça ocupa na folha: só a arte, sem a sobra transparente do "ajustar"
+// ---------- prévia da montagem (calculada no servidor, com o mesmo encaixe da montagem final) ----------
+// tamanho que a peça ocupa: só a arte, sem a sobra transparente do "ajustar"
 function naFolha(p) {
   const W = p.largura_cm || 0, H = p.altura_cm || 0;
   if (p.modo !== 'ajustar' || !p.largura_px) return [W, H];
@@ -376,50 +383,48 @@ function naFolha(p) {
   return [p.largura_px * s, p.altura_px * s];
 }
 
-function layout() {
-  const esp = +$('#espaco').value || 0, folha = +$('#folha').value || 0;
-  let x = 0, y = 0, hLinha = 0, wTotal = 0; const pos = [];
-  for (const p of pecas) {
-    const [w, h] = naFolha(p);
-    if (folha && x > 0 && x + w > folha) { x = 0; y += hLinha + esp; hLinha = 0; }
-    pos.push({ p, x, y, w, h }); wTotal = Math.max(wTotal, x + w); x += w + esp; hLinha = Math.max(hLinha, h);
-  }
-  return { pos, W: wTotal, H: y + hLinha };
+function opcoesFolha() {
+  return { dpi: dpiAtual(), espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
+           encaixe_contorno: $('#contorno').checked, girar_no_encaixe: $('#giro-encaixe').checked,
+           pecas: pecas.map(p => ({ id: p.id, nome: p.nome, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
+                                    modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo })) };
 }
 
-function desenhar() {
-  const cv = $('#previa'), ctx = cv.getContext('2d');
-  const { pos, W, H } = layout();
-  const largCss = cv.clientWidth || 340;
-  const esc = Math.min(largCss / (W || 1), 420 / (H || 1));
-  cv.style.height = Math.max(120, H * esc) + 'px';
-  const r = window.devicePixelRatio || 1;
-  cv.width = largCss * r; cv.height = Math.max(120, H * esc) * r;
-  ctx.setTransform(r, 0, 0, r, 0, 0);
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  if (!pecas.length) { $('#tamanho-total').textContent = '—'; return; }
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W * esc, H * esc);
-  for (const { p, x, y, w, h } of pos) {
-    const bx = x * esc, by = y * esc, bw = w * esc, bh = h * esc, im = imgs[p.tmp];
-    if (im && im.complete && !p.carregando && bw > 0 && bh > 0) {
-      ctx.save(); ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
-      let dw = bw, dh = bh;
-      if (p.modo === 'cortar') {
-        const s = Math.max(bw / im.width, bh / im.height);
-        dw = im.width * s; dh = im.height * s;
-      }
-      ctx.drawImage(im, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh); ctx.restore();
+let previaInfo = null, previaVersao = 0, previaTimer = null;
+function pedirPrevia() {
+  clearTimeout(previaTimer);
+  previaTimer = setTimeout(async () => {
+    const box = $('#previa-box');
+    const prontas = pecas.length && pecas.every(p => p.id && !p.carregando && p.largura_cm > 0 && p.altura_cm > 0);
+    if (!pecas.length) { previaInfo = null; box.innerHTML = '<div class="previa-vazia">A prévia aparece aqui</div>'; resumo(); return; }
+    if (!prontas) return;
+    const minha = ++previaVersao;
+    box.classList.add('calculando');
+    try {
+      const r = await fetch('/api/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opcoesFolha()) });
+      const d = await r.json();
+      if (minha !== previaVersao) return;
+      if (!r.ok) throw new Error(d.erro);
+      previaInfo = d;
+      box.innerHTML = `<img src="${d.imagem}" alt="Prévia da montagem">`;
+    } catch (err) {
+      if (minha !== previaVersao) return;
+      previaInfo = null;
+      box.innerHTML = `<div class="previa-vazia erro">${err.message}</div>`;
     }
-    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#c2412d'; ctx.lineWidth = 1; ctx.strokeRect(bx + .5, by + .5, bw - 1, bh - 1);
-    ctx.setLineDash([]);
-    if (bw > 46 && bh > 16) {
-      const txt = `${fmt(w)}×${fmt(h)}`; ctx.font = '600 10px system-ui, sans-serif';
-      const tw = ctx.measureText(txt).width + 8;
-      ctx.fillStyle = 'rgba(35,57,107,.85)'; ctx.fillRect(bx + 2, by + 2, tw, 15);
-      ctx.fillStyle = '#fff'; ctx.fillText(txt, bx + 6, by + 13);
-    }
-  }
-  $('#tamanho-total').textContent = `${fmt(W)} × ${fmt(H)} cm`;
+    box.classList.remove('calculando');
+    resumo();
+  }, 450);
+}
+
+function resumo() {
+  const i = previaInfo;
+  $('#tamanho-total').textContent = i ? `${fmt(i.largura_cm)} × ${fmt(i.altura_cm)} cm` : '—';
+  $('#aproveitamento').textContent = i ? `${i.aproveitamento}% da folha com arte` : '';
+  $('#resumo').textContent = !pecas.length ? 'Adicione imagens para começar'
+    : enviando ? `Analisando ${enviando} imagem(ns)…`
+    : i ? `${pecas.length} imagem(ns) · folha de ${fmt(i.largura_cm)} × ${fmt(i.altura_cm)} cm a ${dpiAtual()} DPI`
+    : `${pecas.length} imagem(ns)`;
 }
 
 function atualizar() {
@@ -428,15 +433,11 @@ function atualizar() {
                   pecas.every(p => p.largura_cm > 0 && p.altura_cm > 0);
   const botao = $('#processar');
   if (!botao.dataset.ocupado) botao.disabled = !validas;
-  const { W, H } = layout();
-  $('#resumo').textContent = !pecas.length ? 'Adicione imagens para começar'
-    : enviando ? `Analisando ${enviando} imagem(ns)…`
-    : `${pecas.length} imagem(ns) · folha de ${fmt(W)} × ${fmt(H)} cm a ${dpiAtual()} DPI`;
-  desenhar();
+  resumo();
+  pedirPrevia();
 }
 
-['#dpi', '#espaco', '#folha'].forEach(s => $(s).addEventListener('input', () => { pecas.forEach(p => atualizarCartao(p)); atualizar(); }));
-window.addEventListener('resize', desenhar);
+['#dpi', '#espaco', '#folha', '#contorno', '#giro-encaixe'].forEach(s => $(s).addEventListener('input', () => { pecas.forEach(p => atualizarCartao(p)); atualizar(); }));
 
 // ---------- processar ----------
 $('#processar').onclick = async () => {
@@ -444,9 +445,7 @@ $('#processar').onclick = async () => {
   botao.dataset.ocupado = '1'; botao.disabled = true;
   botao.innerHTML = '<span class="spin"></span> Processando em qualidade máxima…';
   try {
-    const corpo = { dpi: dpiAtual(), espaco_cm: +$('#espaco').value || 0, largura_folha_cm: +$('#folha').value || null,
-      pecas: pecas.map(p => ({ id: p.id, nome: p.nome, largura_cm: p.largura_cm, altura_cm: p.altura_cm,
-                               modo: p.modo, girar: p.girar, remover_fundo: p.remover_fundo })) };
+    const corpo = opcoesFolha();
     const r = await fetch('/api/processar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
     if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.erro || 'falha ao processar'); }
     const blob = await r.blob();
@@ -467,9 +466,9 @@ function mostrarResultado(rel, pasta, nome) {
   const el = $('#resultado'); el.hidden = false;
   const m = rel.montagem;
   el.innerHTML = `<h2>Último resultado</h2>
-    <div><b>montagem.tif</b> · ${fmt(m.largura_cm)} × ${fmt(m.altura_cm)} cm · ${m.pixels} px · ${m.dpi} DPI</div>
+    <div><b>montagem.tif</b> · ${fmt(m.largura_cm)} × ${fmt(m.altura_cm)} cm · ${m.pixels} px · ${m.dpi} DPI · ${m.aproveitamento}% com arte</div>
     <table><tr><th>Peça</th><th>TIFF individual</th><th>Na montagem</th><th>DPI reais</th></tr>
-    ${rel.pecas.map(p => `<tr><td>${p.nome}.tif</td><td>${fmt(p.largura_cm)} × ${fmt(p.altura_cm)} cm</td><td>${fmt(p.na_montagem_cm[0])} × ${fmt(p.na_montagem_cm[1])} cm</td><td>${p.dpi_efetivo}</td></tr>`).join('')}
+    ${rel.pecas.map(p => `<tr><td>${p.nome}.tif</td><td>${fmt(p.largura_cm)} × ${fmt(p.altura_cm)} cm</td><td>${fmt(p.na_montagem_cm[0])} × ${fmt(p.na_montagem_cm[1])} cm${p.giro_no_encaixe ? ` (girada ${p.giro_no_encaixe}°)` : ''}</td><td>${p.dpi_efetivo}</td></tr>`).join('')}
     </table>
     <div class="pasta">Baixado: ${nome}<br>Cópia salva em: ${pasta}</div>`;
 }
